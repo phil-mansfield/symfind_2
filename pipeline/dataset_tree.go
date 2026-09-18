@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/phil-mansfield/chimera/hdf5"
+	"github.com/phil-mansfield/chimera/util"
 )
 
 type Tree struct {
@@ -62,11 +63,11 @@ func (stage *Tree) Read(fname string, args, data any) error {
 func (stage *Tree) Write(fname string, genArgs, genData any) error {
 	args, ok := genArgs.(*TreeArgs)
 	if !ok {
-		return fmt.Errorf("Tree.Write argument genArgs must be of type *TreeArgs")
+		return util.Errorf("Tree.Write argument genArgs must be of type *TreeArgs")
 	}
 	data, ok := genData.(*TreeData)
 	if !ok {
-		return fmt.Errorf("Tree.Write argument genData must be of type *TreeData")
+		return util.Errorf("Tree.Write argument genData must be of type *TreeData")
 	}
 
 	var (

@@ -1,11 +1,11 @@
 package pipeline
 
 import (
-	"fmt"
 	"reflect"
 
 	"github.com/phil-mansfield/chimera/config"
 	"github.com/phil-mansfield/chimera/hdf5"
+	"github.com/phil-mansfield/chimera/util"
 )
 
 // Config is a Dataset
@@ -73,7 +73,7 @@ func (dset *Config) Read(fname string, genArgs, genData any) error {
 			}
 			*val = string(b)
 		default:
-			return fmt.Errorf("Internal error: ConfigData has field %s had unsupported type %T", name, ptr)
+			return util.Errorf("Internal error: ConfigData has field %s had unsupported type %T", name, ptr)
 		}
 
 		return nil
@@ -119,7 +119,7 @@ func (dset *Config) Write(fname string, genArgs, genData any) error {
 		case *string:
 			return file.Attr("Config", name, []byte(*val))
 		default:
-			return fmt.Errorf("Internal error: ConfigData has field %s had unsupported type %T", name, ptr)
+			return util.Errorf("ConfigData has field %s had unsupported type %T", name, ptr)
 		}
 	}, data)
 }
@@ -132,10 +132,10 @@ func convertConfigTypes(genArgs, genData any) (*ConfigArgs, *ConfigData, error) 
 	)
 
 	if args, ok = genArgs.(*ConfigArgs); !ok {
-		return nil, nil, fmt.Errorf("Internal error: Config arguments must be of type *ConfigDatasetArgs, but got type %T instead.", args)
+		return nil, nil, util.Errorf("Config arguments must be of type *ConfigDatasetArgs, but got type %T instead.", args)
 	}
 	if data, ok = genData.(*ConfigData); !ok {
-		return nil, nil, fmt.Errorf("Internal error: Config data must be of type *ConfigDatasetData, but got type %T instead.", args)
+		return nil, nil, util.Errorf("Config data must be of type *ConfigDatasetData, but got type %T instead.", args)
 	}
 
 	return args, data, nil

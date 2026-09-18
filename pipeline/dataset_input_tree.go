@@ -7,6 +7,7 @@ import (
 
 	"github.com/phil-mansfield/chimera/config"
 	"github.com/phil-mansfield/chimera/text"
+	"github.com/phil-mansfield/chimera/util"
 )
 
 type InputTree struct {
@@ -96,7 +97,9 @@ func parseInputTreeConfig(cfg *ConfigData, keyValBlock string, dset *InputTree) 
 
 	err := con.Parse(keyValBlock)
 	if err != nil {
-		return fmt.Errorf("Cannot parse input tree configuration file, %s:\n%s", cfg.TreeConfigFileName, err.Error())
+		return util.RelocateError(
+			fmt.Errorf("Cannot parse input tree configuration file, %s:\n%s",
+				cfg.TreeConfigFileName, util.UnwrapError(err)), err)
 	}
 
 	dset.Separator, err = stringToByte("Separator", separatorText)

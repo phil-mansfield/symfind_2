@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/phil-mansfield/chimera/config"
+	"github.com/phil-mansfield/chimera/util"
 )
 
 type Configure struct {
@@ -80,7 +81,7 @@ func (stage *Configure) Run(id uint64, check bool, args map[string]string) error
 	// config
 
 	if stage.config == "" {
-		return fmt.Errorf("'config' argument must be passed to 'configure' stage")
+		return util.Errorf("'config' argument must be passed to 'configure' stage")
 	}
 
 	// Parse config file
@@ -99,37 +100,41 @@ func (stage *Configure) Run(id uint64, check bool, args map[string]string) error
 	// TreeConfigFileName
 
 	if _, err := os.Stat(stage.TreeConfigFileName); err != nil {
-		return fmt.Errorf("'TreeConfigFileName' is set to %s, but no file by that name exists.", stage.TreeConfigFileName)
+		return util.Errorf("'TreeConfigFileName' is set to %s, but no file by that name exists.", stage.TreeConfigFileName)
 	} else {
 		f, err := os.Open(stage.TreeConfigFileName)
 		if err != nil {
-			return fmt.Errorf("'TreeConfigFileName' is set to %s, but that file cannot be opened: %s", stage.TreeConfigFileName, err.Error())
+			return util.RelocateError(
+				util.Errorf("'TreeConfigFileName' is set to %s, but that file cannot be opened: %s",
+					stage.TreeConfigFileName, util.UnwrapError(err)), err)
 		}
 		defer f.Close()
 
 		data, err := io.ReadAll(f)
 		if err != nil {
-			return fmt.Errorf("'TreeConfigFileName' is set to %s, but that file cannot be read: %s", stage.TreeConfigFileName, err.Error())
+			return util.RelocateError(
+				util.Errorf("'TreeConfigFileName' is set to %s, but that file cannot be read: %s",
+					stage.TreeConfigFileName, util.UnwrapError(err)), err)
 		}
 		stage.TreeConfigText = string(data)
 	}
 
 	// TreeFileN
 	if stage.TreeFileN <= 0 {
-		return fmt.Errorf("'TreeFileN' must be set and must be a positive number.")
+		return util.Errorf("'TreeFileN' must be set and must be a positive number.")
 	}
 
 	// TreeFileName
 	// TODO: check for existence
 	if stage.TreeFileName == "" {
-		return fmt.Errorf("'TreeFileName' not set.")
+		return util.Errorf("'TreeFileName' not set.")
 	}
 
 	// L
 	if stage.L == -1 {
-		return fmt.Errorf("'L' not set.")
+		return util.Errorf("'L' not set.")
 	} else if stage.L <= 0 {
-		return fmt.Errorf("'L' must be a positive number.")
+		return util.Errorf("'L' must be a positive number.")
 	}
 
 	// Add config fields to file
@@ -167,7 +172,7 @@ func (stage *Configure) parseStageArgs(args map[string]string) error {
 
 func (stage *Configure) parseConfigFile() error {
 	if stat, err := os.Stat(stage.config); err != nil || stat.IsDir() {
-		return fmt.Errorf("No file named '%s'", stage.config)
+		return util.Errorf("No file named '%s'", stage.config)
 	}
 
 	file, err := os.Open(stage.config)

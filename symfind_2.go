@@ -189,24 +189,20 @@ func ParseCLI() (*CLIInput, error) {
 	// Parse non-flag arguments.
 	switch len(nonFlags) {
 	case 0:
-		return nil, fmt.Errorf(`Stage and taget directory not passed to symfind_2. Run 'symfind_2 help' for
-usage instructions.`)
+		return nil, fmt.Errorf(`Stage and taget directory not passed to symfind_2. Run 'symfind_2 help' for usage instructions.`)
 	case 1:
 		switch nonFlags[0] {
 		case "help":
 			input.Stage = "help"
 		case "check":
-			return nil, fmt.Errorf(`Stage and target directory not passed to symfind_2. Run 'symfind_2 help' for
-usage instructions.`)
+			return nil, fmt.Errorf(`Stage and target directory not passed to symfind_2. Run 'symfind_2 help' for usage instructions.`)
 		default:
-			return nil, fmt.Errorf(`Target directory not passed to symfind_2. Run 'symfind_2 help' for usage
-instructions.`)
+			return nil, fmt.Errorf(`Target directory not passed to symfind_2. Run 'symfind_2 help' for usage instructions.`)
 		}
 	case 2:
 		input.Stage, input.Dir = nonFlags[0], nonFlags[1]
 		if input.Stage == "check" {
-			return nil, fmt.Errorf(`Target directory not passed to symfind_2. Run 'symfind_2 help' for usage
-instructions.`)
+			return nil, fmt.Errorf(`Target directory not passed to symfind_2. Run 'symfind_2 help' for usage instructions.`)
 		}
 	case 3:
 		var check string
@@ -214,8 +210,7 @@ instructions.`)
 		input.Check = true
 
 		if check != "Check" {
-			return nil, fmt.Errorf(`Three non-flag arguments passed to symfind_2, but the first flag is not 'check'.
-Run 'symfind_2 help' for usage instructions.`)
+			return nil, fmt.Errorf(`Three non-flag arguments passed to symfind_2, but the first flag is not 'check'. Run 'symfind_2 help' for usage instructions.`)
 		}
 	default:
 		return nil, fmt.Errorf(`More than three non-flag arguments passed to symfind_2. Run

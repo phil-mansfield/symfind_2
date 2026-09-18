@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/phil-mansfield/chimera/hdf5"
+	"github.com/phil-mansfield/chimera/util"
 	"github.com/phil-mansfield/chimera/vec"
 )
 
@@ -23,7 +24,7 @@ type Pipeline struct {
 
 func (pipe *Pipeline) Init(dir string) error {
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		return fmt.Errorf("%s is not an existing directory.", dir)
+		return util.Errorf("%s is not an existing directory.", dir)
 	}
 
 	pipe.Dir = dir
@@ -33,7 +34,7 @@ func (pipe *Pipeline) Init(dir string) error {
 	if _, err := os.Stat(fname); err != nil {
 		file, err := hdf5.Open(fname, "w+")
 		if err != nil {
-			return fmt.Errorf("Unable to create %s: %s.", fname, err.Error())
+			return util.Errorf("Unable to create %s: %s.", fname, err.Error())
 		}
 
 		zero := uint64(0)
@@ -100,7 +101,7 @@ func (pipe *Pipeline) ConfigureDataset(name string) error {
 
 	stage, ok := pipe.GetDataset(name)
 	if !ok {
-		return fmt.Errorf("Internal error: unrecognized dataset name, %s.", name)
+		return util.Errorf("Unrecognized dataset name, %s.", name)
 	}
 
 	// pipe.Config will only be non-nil after the Config stage has been
@@ -171,7 +172,7 @@ func (pipe *Pipeline) SetVersionRunStatus(version, status uint64) {
 func (pipe *Pipeline) StagesToRun(name string) ([]Stage, error) {
 	stage, ok := pipe.GetStage(name)
 	if !ok {
-		return nil, fmt.Errorf("unknown stage %q", name)
+		return nil, util.Errorf("unknown stage %q", name)
 	}
 
 	stages := []Stage{}
@@ -180,7 +181,7 @@ func (pipe *Pipeline) StagesToRun(name string) ([]Stage, error) {
 	for _, dsetName := range deps {
 		dset, ok := pipe.GetDataset(dsetName)
 		if !ok {
-			return nil, fmt.Errorf(
+			return nil, util.Errorf(
 				"stage %q depends on unregistered dataset %q",
 				stage.Name(), dsetName,
 			)
@@ -192,10 +193,9 @@ func (pipe *Pipeline) StagesToRun(name string) ([]Stage, error) {
 		if stageName != "" {
 			sstages, err := pipe.StagesToRun(stageName)
 			if err != nil {
-				return nil, fmt.Errorf(
-					"stage %q depends on dataset %q: %w",
-					stage.Name(), dsetName, err,
-				)
+				return nil, util.RelocateError(
+					util.Errorf("stage %q depends on dataset %q: %s",
+						stage.Name(), dsetName, util.UnwrapError(err)), err)
 			}
 			stages = append(stages, sstages...)
 		}

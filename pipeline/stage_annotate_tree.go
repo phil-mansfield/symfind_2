@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 
+	"github.com/phil-mansfield/chimera/util"
 	"github.com/phil-mansfield/chimera/vec"
 )
 
@@ -90,7 +91,7 @@ func sortInputTree(data *InputTreeData) error {
 	// this error message out of here and into Configure
 	dfid, ok := data.I["Depth_first_ID"]
 	if !ok {
-		return fmt.Errorf("No column labeled 'Depth_first_ID' found in tree")
+		return util.Errorf("No column labeled 'Depth_first_ID' found in tree")
 	}
 
 	idx := vec.Argsort(dfid)
