@@ -39,6 +39,8 @@ func newConfigDataConfig(data *ConfigData) *config.Config {
 
 	cfg.Float("L", "The size of the periodic box in cMpc/h", &data.L, data.L)
 
+	cfg.Float("Mp", "The highest-resolution particle mass in Msun/h", &data.Mp, data.Mp)
+
 	return cfg
 }
 
@@ -64,10 +66,17 @@ type ConfigureInput struct {
 	config string
 }
 
-func (stage *Configure) Run(id uint64, check bool, args map[string]string) error {
+func (stage *Configure) NumIDs() int {
+	return 1
+}
 
-	// id and check aren't used when running Configure
-	_, _ = id, check
+func (stage *Configure) Run(id int, check bool, args map[string]string) error {
+	if id != 0 {
+		return util.Errorf("Attempted to run the configure stage with id %d. configure only takes id 0.", id)
+	}
+
+	// check isn't used when running Configure
+	_ = check
 
 	// Parse the CLI arguments so that config file can be parsed
 	if err := stage.parseStageArgs(args); err != nil {
@@ -135,6 +144,12 @@ func (stage *Configure) Run(id uint64, check bool, args map[string]string) error
 		return util.Errorf("'L' not set.")
 	} else if stage.L <= 0 {
 		return util.Errorf("'L' must be a positive number.")
+	}
+
+	if stage.Mp == -1 {
+		return util.Errorf("'Mp' not set.")
+	} else if stage.Mp <= 0 {
+		return util.Errorf("'Mp' must be a positive number.")
 	}
 
 	// Add config fields to file

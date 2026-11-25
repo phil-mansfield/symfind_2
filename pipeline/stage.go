@@ -17,13 +17,22 @@ type Stage interface {
 	// from the code. (CamelCaseXYZ -> camel_case_x_y_z).
 	CLIName() string
 
+	// IDNum returns the number of a IDs that Run needs to be executed with.
+	// Run() will need to be executred for ids in tha range [0, NumID()) in
+	// that order.
+	//
+	// IDs can correspond to discrete stages (e.g. with annotate_tree, IDs
+	// correspond to a parsing pass and an annotation pass, but for halo
+	// finding, they correspond to snapshots).
+	NumIDs() int
+
 	// Run executes the pipeline stage. Command-line arguments are passed as
 	// key-value pairs in args, and the flag check indicates whether the stage
 	// should be run in "check" mode, which doesn't perform any expensive
 	// compute but tries to activate as many error-checking paths as possible.
 	// Some Stage implementations have arrays of underlying state and
 	// indicates which element of that underlyingstage should be run.
-	Run(id uint64, check bool, args map[string]string) error
+	Run(id int, check bool, args map[string]string) error
 
 	// Dependencies returns the names of datasets that the pipeline stage
 	// depends on.

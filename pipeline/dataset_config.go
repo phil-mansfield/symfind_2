@@ -19,7 +19,8 @@ type ConfigArgs struct {
 }
 
 type ConfigData struct {
-	L float64 // cMpc/h
+	L  float64 // cMpc/h
+	Mp float64 // Msun/h
 
 	TreeFileName string
 	TreeFileN    int64

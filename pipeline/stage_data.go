@@ -1,5 +1,11 @@
 package pipeline
 
+import (
+	"fmt"
+
+	"github.com/phil-mansfield/chimera/util"
+)
+
 type Data struct {
 	BaseStage
 
@@ -14,8 +20,16 @@ func (stage *Data) Init(pipe *Pipeline) {
 	stage.StageName = "Data"
 }
 
-func (stage *Data) Run(id uint64, check bool, args map[string]string) error {
-	println("Running the `data` stage")
+func (stage *Data) NumIDs() int {
+	return 1
+}
+
+func (stage *Data) Run(id int, check bool, args map[string]string) error {
+	if id != 0 {
+		return util.Errorf("Attempted to run the data stage with id %d. data only takes id 0.", id)
+	}
+
+	fmt.Println("Running the `data` stage")
 	return nil
 }
 

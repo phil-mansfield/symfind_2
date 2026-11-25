@@ -18,7 +18,15 @@ func (stage *BuildInfo) Init(pipe *Pipeline) {
 	stage.StageDependencies = []string{}
 }
 
-func (stage *BuildInfo) Run(id uint64, check bool, args map[string]string) error {
+func (stage *BuildInfo) NumIDs() int {
+	return 1
+}
+
+func (stage *BuildInfo) Run(id int, check bool, args map[string]string) error {
+	if id != 0 {
+		return util.Errorf("Attempted to run the build_info stage with id %d. build_info only takes id 0.", id)
+	}
+
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return util.Errorf("symfind_2 must be compiled with Go's module system. I'm not even mad, I'm impressed: I don't know how you managed to do this.")

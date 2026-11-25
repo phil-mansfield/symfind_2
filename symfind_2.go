@@ -77,22 +77,28 @@ func main() {
 	// Now we enter the zone where arbitrary panics can occur.
 	defer CatchPanicAndFail(pipe, version)
 	for _, stage := range stages {
-		log.Printf("Running stage %s.", stage.CLIName())
+		for id := range stage.NumIDs() {
 
-		// Configure all the datasets that the current stage depends on, if
-		// they haven't been configured yet.
-		for _, dep := range stage.Dependencies() {
-			err := pipe.ConfigureDataset(dep)
-			if err != nil {
-				log.Fatal(err.Error())
+			log.Printf("Running stage %s (%d).", stage.CLIName(), id)
+
+			// Configure all the datasets that the current stage depends on, if
+			// they haven't been configured yet.
+			for _, dep := range stage.Dependencies() {
+				if err := pipe.ConfigureDataset(dep); err != nil {
+					fmt.Fprintln(os.Stderr, err.Error())
+					pipe.SetVersionRunStatus(version,
+						pipeline.RunStatusCaughtError)
+					os.Exit(1)
+				}
 			}
-		}
 
-		// Run the pipeline stage.
-		if err := stage.Run(version, input.Check, input.Args); err != nil {
-			fmt.Fprintln(os.Stderr, err.Error())
-			pipe.SetVersionRunStatus(version, pipeline.RunStatusCaughtError)
-			os.Exit(1)
+			// Run the pipeline stage.
+			if err := stage.Run(id, input.Check, input.Args); err != nil {
+				fmt.Fprintln(os.Stderr, err.Error())
+				pipe.SetVersionRunStatus(version,
+					pipeline.RunStatusCaughtError)
+				os.Exit(1)
+			}
 		}
 
 		log.Printf("Finishing stage %s.", stage.CLIName())
@@ -213,8 +219,7 @@ func ParseCLI() (*CLIInput, error) {
 			return nil, fmt.Errorf(`Three non-flag arguments passed to symfind_2, but the first flag is not 'check'. Run 'symfind_2 help' for usage instructions.`)
 		}
 	default:
-		return nil, fmt.Errorf(`More than three non-flag arguments passed to symfind_2. Run
-'symfind_2 help' usage instructions.`)
+		return nil, fmt.Errorf(`More than three non-flag arguments passed to symfind_2. Run 'symfind_2 help' usage instructions.`)
 	}
 
 	return input, nil
