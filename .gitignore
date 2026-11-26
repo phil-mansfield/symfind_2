@@ -52,3 +52,14 @@ dist/
 .vscode/
 
 test/
+
+candidates/plots/
+candidates/plots_fs_independent/
+candidates/non_slop_candidates/plots/
+candidates/non_slop_candidates/test_data/
+
+.zed/
+
+*.h5
+*.png
+*.pdf
