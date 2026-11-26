@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/phil-mansfield/chimera/hdf5"
@@ -18,11 +19,15 @@ type TreeArgs struct {
 	Overwrite bool
 
 	Index int
+	// Names are HDF5 paths without the index, e.g., /Data/mvir.
 	Names []string
 }
 
 type TreeData struct {
-	L float64
+	FileName string
+
+	L, Mp float64
+	Scale []float64
 
 	NSnap, NHalo, NBranch int
 
@@ -44,6 +49,17 @@ type TreeData struct {
 	CF map[string][]float64
 }
 
+func newTreeData() *TreeData {
+	return &TreeData{
+		F: map[string][]float64{}, I: map[string][]int{},
+		BF: map[string][]float64{}, BI: map[string][]int{},
+		BB: map[string][]byte{},
+		HF: map[string][]float64{}, HI: map[string][]int{},
+		BBF: map[string][]float64{}, BBI: map[string][]int{},
+		CF: map[string][]float64{}, CI: map[string][]int{},
+	}
+}
+
 func (dset *Tree) Init(pipe *Pipeline) {
 	dset.BaseDataset = BaseDataset{
 		Pipeline: pipe,
@@ -56,8 +72,79 @@ func (dset *Tree) Configure(cfg *ConfigData) error {
 	return nil
 }
 
-func (stage *Tree) Read(fname string, args, data any) error {
-	panic("NYI")
+func (stage *Tree) Read(fname string, genArgs, genData any) error {
+	args, ok := genArgs.(*TreeArgs)
+	if !ok {
+		return util.Errorf("Tree.Read argument genArgs must be of type *TreeArgs")
+	}
+	data, ok := genData.(*TreeData)
+	if !ok {
+		return util.Errorf("Tree.Read argument genData must be of type *TreeData")
+	}
+	*data = *newTreeData()
+
+	f, err := hdf5.Open(fname, "r")
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	hdr := fmt.Sprintf("Header/%d", args.Index)
+
+	f.GetAttr(hdr, "NSnap", &data.NSnap)
+	f.GetAttr(hdr, "NHalo", &data.NHalo)
+	f.GetAttr(hdr, "NBranch", &data.NBranch)
+	f.GetAttr(hdr, "L", &data.L)
+	f.GetAttr(hdr, "Mp", &data.Mp)
+	n, _ := f.AttrDim(hdr, "Scale")
+	data.Scale = make([]float64, n[0])
+	f.GetAttr(hdr, "Scale", data.Scale)
+	f.GetAttr(hdr, "FileName", &data.FileName)
+
+	for _, name := range args.Names {
+		tok := strings.Split(name, "/")
+		if len(tok) != 3 || tok[0] != "" {
+			return fmt.Errorf("Names argument %s must be of the form /<Group name>/<Dset name>", name)
+		}
+		grp, dset := tok[1], tok[2]
+		idxName := fmt.Sprintf("/%s/%d/%s", grp, args.Index, dset)
+
+		var (
+			I map[string][]int
+			F map[string][]float64
+		)
+		// It was a stupid decision to structure things like this.
+		switch grp {
+		case "Header":
+			return fmt.Errorf("Header filed are read automatically by Tree.Read and should not be passed as an argument to Tree.Read.")
+		case "Branches":
+			I, F = data.BI, data.BF
+		case "Data":
+			I, F = data.I, data.F
+		case "Hosts":
+			I, F = data.HI, data.HF
+		case "BoundingBoxes":
+			I, F = data.BBI, data.BBF
+		case "Connections":
+			I, F = data.CI, data.CF
+		default:
+			return fmt.Errorf("The group %s is not in Tree.h5", grp)
+		}
+
+		n, _ := f.Dim(idxName)
+		switch typ, _ := f.Type(idxName); typ {
+		case "[]int64":
+			I[dset] = make([]int, n[0])
+			f.Get(idxName, I[dset])
+		case "[]float64":
+			F[dset] = make([]float64, n[0])
+			f.Get(idxName, F[dset])
+		default:
+			return fmt.Errorf("No dataset named %s in %s.", dset, fname)
+		}
+	}
+
+	return nil
 }
 
 func (stage *Tree) Write(fname string, genArgs, genData any) error {
@@ -84,7 +171,7 @@ func (stage *Tree) Write(fname string, genArgs, genData any) error {
 	}
 	defer f.Close()
 
-	if args.Index == 0 {
+	if !f.HasGroup("Header") {
 		f.Group("Header")
 		f.Group("Branches")
 		f.Group("Hosts")
@@ -100,22 +187,32 @@ func (stage *Tree) Write(fname string, genArgs, genData any) error {
 	bbox := fmt.Sprintf("BoundingBoxes/%d", args.Index)
 	conn := fmt.Sprintf("Connections/%d", args.Index)
 
-	f.Group(hdr)
-	f.Group(brn)
-	f.Group(grp)
-	f.Group(hst)
-	f.Group(bbox)
-	f.Group(conn)
+	if !f.HasGroup(hdr) {
+		f.Group(hdr)
+		f.Group(brn)
+		f.Group(grp)
+		f.Group(hst)
+		f.Group(bbox)
+		f.Group(conn)
+	}
 
-	n := args.Index + 1
-	f.Attr("Header", "NBlocks", &n)
-	names, types := treeInfoStrings(args.Names, data)
-	f.Attr(hdr, "Names", &names)
-	f.Attr(hdr, "Types", &types)
-	f.Attr(hdr, "NSnap", &data.NSnap)
-	f.Attr(hdr, "NHalo", &data.NHalo)
+	updateNBlocks(f, args.Index+1)
+
+	names, types := treeInfoStrings(data)
+
+	if !f.HasAttr(hdr, "Names") {
+		f.Attr(hdr, "Names", &names)
+		f.Attr(hdr, "Types", &types)
+		f.Attr(hdr, "NSnap", &data.NSnap)
+		f.Attr(hdr, "NHalo", &data.NHalo)
+		f.Attr(hdr, "L", &data.L)
+		f.Attr(hdr, "Mp", &data.Mp)
+		f.Attr(hdr, "Scale", data.Scale)
+		f.Attr(hdr, "FileName", &data.FileName)
+	}
 	f.Attr(hdr, "NBranch", &data.NBranch)
-	f.Attr(hdr, "L", &data.L)
+
+	// I could make this more elegant...
 
 	for name, x := range data.I {
 		f.Dset(grp+"/"+name, x, []int{len(x)})
@@ -164,13 +261,48 @@ func (stage *Tree) Write(fname string, genArgs, genData any) error {
 	return nil
 }
 
-func treeInfoStrings(names []string, data *TreeData) (nameStr, typeStr string) {
-	types := make([]string, len(names))
-	for i := range names {
-		types[i] = "int"
-		if _, ok := data.F[names[i]]; ok {
-			types[i] = "float"
+func updateNBlocks(f *hdf5.File, nBlocks int) {
+	if !f.HasAttr("Header", "NBlocks") {
+		f.Attr("Header", "NBlocks", &nBlocks)
+	} else {
+		n := 0
+		f.GetAttr("Header", "NBlocks", &n)
+		if nBlocks > n {
+			f.Attr("Header", "NBlocks", &nBlocks)
 		}
 	}
+}
+
+// treeInfoStrings returns the names and types of the /Data/ fields separated
+// by semicolons, the format expected by /Header/Names and /Header/Types. Names
+// are sorted alphabetically.
+func treeInfoStrings(data *TreeData) (nameStr, typeStr string) {
+	n := len(data.F) + len(data.I)
+	types, names := make([]string, 0, n), make([]string, 0, n)
+
+	for name := range data.F {
+		types, names = append(types, "float64"), append(names, name)
+	}
+	for name := range data.I {
+		types, names = append(types, "int64"), append(names, name)
+	}
+
+	pairs := nameTypePairs{names: names, types: types}
+	sort.Sort(pairs)
+
 	return strings.Join(names, ";"), strings.Join(types, ";")
+}
+
+// Unfortunately, my argsort implementation doesn't handle strings
+type nameTypePairs struct {
+	names, types []string
+}
+
+func (nt nameTypePairs) Len() int { return len(nt.names) }
+
+func (nt nameTypePairs) Less(i, j int) bool { return nt.names[i] < nt.names[j] }
+
+func (nt nameTypePairs) Swap(i, j int) {
+	nt.names[i], nt.names[j] = nt.names[j], nt.names[i]
+	nt.types[i], nt.types[j] = nt.types[j], nt.types[i]
 }
