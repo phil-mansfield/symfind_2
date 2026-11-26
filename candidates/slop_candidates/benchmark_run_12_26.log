@@ -1,0 +1,21 @@
+Running on suite MWest, host 0, subs [12, 26] (npeak = [23568.965 12153.301])
+Snap 130
+Snap 140
+Snap 150
+Snap 160
+Snap 170
+Snap 180
+Snap 190
+Snap 200
+Snap 210
+Snap 220
+Snap 230
+Snap 240
+Benchmark: plots/Variant-A/MWest/h00/benchmark_Variant-A_MWest_h00.txt
+Benchmark: plots/Variant-C/MWest/h00/benchmark_Variant-C_MWest_h00.txt
+Benchmark: plots/Variant-D/MWest/h00/benchmark_Variant-D_MWest_h00.txt
+Benchmark: plots/Variant-E/MWest/h00/benchmark_Variant-E_MWest_h00.txt
+Benchmark: plots/Variant-F/MWest/h00/benchmark_Variant-F_MWest_h00.txt
+Benchmark: plots/Variant-CS/MWest/h00/benchmark_Variant-CS_MWest_h00.txt
+Benchmark: plots/Variant-FS/MWest/h00/benchmark_Variant-FS_MWest_h00.txt
+Benchmark: plots/Symfind-1-approx/MWest/h00/benchmark_Symfind-1-approx_MWest_h00.txt

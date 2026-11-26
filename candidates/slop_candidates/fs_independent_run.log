@@ -1,0 +1,25 @@
+Command: ["/usr/bin/caffeinate", "-i", "/Users/phil/envs/sci/bin/python", "-u", "-B", "/Users/phil/code/src/github.com/phil-mansfield/symfind_2/candidates/driver.py", "--candidate", "Variant-FS", "--suite", "MWest", "--host", "0", "--sub=-1", "--npeak-min", "300", "--config", "/Users/phil/code/src/github.com/phil-mansfield/symfind_2/candidates/tracking_config.json", "--plots-dir", "/Users/phil/code/src/github.com/phil-mansfield/symfind_2/candidates/plots_fs_independent"]
+Running on suite MWest, host 0, 428 selected subhaloes (npeak > 300)
+Snap  30
+Snap  40
+Snap  50
+Snap  60
+Snap  70
+Snap  80
+Snap  90
+Snap 100
+Snap 110
+Snap 120
+Snap 130
+Snap 140
+Snap 150
+Snap 160
+Snap 170
+Snap 180
+Snap 190
+Snap 200
+Snap 210
+Snap 220
+Snap 230
+Snap 240
+Benchmark: /Users/phil/code/src/github.com/phil-mansfield/symfind_2/candidates/plots_fs_independent/Variant-FS/MWest/h00/benchmark_Variant-FS_MWest_h00.txt

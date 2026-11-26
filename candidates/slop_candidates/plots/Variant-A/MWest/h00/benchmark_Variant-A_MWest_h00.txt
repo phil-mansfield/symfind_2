@@ -1,0 +1,51 @@
+Tracking benchmark v1
+Variant: Variant-A
+Workload: Go candidate calls
+
+All subhaloes snapshot compute seconds: 176.699033967
+Non-merged snapshot compute seconds: 176.271148634
+Merged snapshot compute seconds: 0.427885333
+All snapshot throughput [particle-snapshots/s]: 32771.565695654
+Non-merged snapshot throughput [particle-snapshots/s]: 32739.101348828
+Merged snapshot throughput [particle-snapshots/s]: 46145.540602654
+Input I/O throughput [particles/s]: 4730035.265654953
+
+All particle-snapshots: 5790704
+Non-merged particle-snapshots: 5770959
+Merged particle-snapshots: 19745
+Input particles read: 472085988
+Particle read calls: 124
+Particle read seconds: 99.806018663
+Input setup seconds: 0.747370833
+Candidate initialization seconds: 0.000794291
+Plotting seconds: 0.000000000
+History output seconds: 0.003025209
+Shared run wall seconds before benchmark output: 2172.629983209
+Variants sharing input reads: Variant-A,Variant-C,Variant-D,Variant-E,Variant-F,Variant-CS,Variant-FS,Symfind-1-approx
+
+Non-merged snapshots by halo
+halo seconds particle_snapshots particle_snapshots_per_second snapshots not_ok_snapshots
+12 117.325817209 3364265 28674.549898947 98 0
+26 58.945331425 2406694 40829.255546288 122 44
+
+Merged snapshots by halo
+halo seconds particle_snapshots particle_snapshots_per_second snapshots not_ok_snapshots
+26 0.427885333 19745 46145.540602654 1 1
+
+Initialization by halo
+halo seconds
+12 0.000730500
+26 0.000063791
+
+Definitions
+Groups use each snapshot's returned IsMerged flag, not a halo's final flag.
+A halo can appear in both groups. Non-merged includes non-detections without a merged flag.
+Snapshot compute includes candidate calls, Python/C copies and result conversion.
+It excludes initialization, input loading, plotting and history/report output.
+Particle-snapshots count all valid input particles supplied to each timed call.
+I/O counts particle records returned for ALL haloes by shared smooth/current reads.
+I/O includes the initial smooth read for core IDs; it is measured once, not per variant.
+I/O throughput excludes metadata/reader/core-index setup, recorded separately.
+Input records may repeat across halo arrays; no unique-ID deduplication is applied.
+Run wall time includes all variants and output; it is not a per-variant compute time.
+Warm/cold OS cache state is uncontrolled. This report describes one run.

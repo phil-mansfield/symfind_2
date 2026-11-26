@@ -1,0 +1,18 @@
+Completed benchmark: MWest host 0, subhaloes 12 and 26
+Times exclude initialization, I/O and plotting; include bridge/result conversion.
+Groups use each snapshot merger flag. Rates are particle-snapshots/s.
+
+variant all_seconds non_merged_seconds merged_seconds all_rate non_merged_rate merged_rate
+Variant-A         176.699034 176.271149 0.427885 32771.566 32739.101 46145.541
+Variant-C         211.962733 211.438854 0.523878 27319.444 27293.749 37690.046
+Variant-D         338.588158 338.588158 0.000000 17102.500 17102.500 0.000
+Variant-E         781.607216 780.970979 0.636237 7408.714 7389.467 31034.025
+Variant-F         94.797994 94.232371 0.565624 61084.668 61241.789 34908.372
+Variant-CS        123.071426 123.071426 0.000000 47051.571 47051.571 0.000
+Variant-FS        22.349713 22.349713 0.000000 259095.225 259095.225 0.000
+Symfind-1-approx  322.858282 321.914710 0.943572 17935.746 17926.981 20925.794
+
+Input particle-snapshots per variant: 5790704
+Shared input I/O throughput [particles/s]: 4730035.265654953
+Shared particle read calls: 124
+Per-variant reports are archived with the _sub12_26.txt suffix.

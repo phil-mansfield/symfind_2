@@ -1,0 +1,53 @@
+{
+  "Variant-A": {
+    "SPHNeighbors": 16,
+    "KernelNeighborMultiplier": 1.0,
+    "MinRadiusParticles": 3,
+    "MergerRadiusMultiplier": 1.0
+  },
+  "Variant-C": {
+    "SPHNeighbors": 16,
+    "InnerVelocityRadiusFraction": 0.5,
+    "MinRadiusParticles": 3,
+    "MergerRadiusMultiplier": 1.0
+  },
+  "Variant-D": {
+    "SPHNeighbors": 16,
+    "KernelNeighborMultiplier": 4.0,
+    "MinRadiusParticles": 3,
+    "MergerRadiusMultiplier": 1.0
+  },
+  "Variant-E": {
+    "SPHNeighbors": 16,
+    "ReliableMinBoundParticles": 100,
+    "ReliableKernelFraction": 0.25,
+    "MinRadiusParticles": 3,
+    "MergerRadiusMultiplier": 1.0
+  },
+  "Variant-CS": {
+    "SPHNeighbors": 16,
+    "InnerVelocityRadiusFraction": 0.5,
+    "MinRadiusParticles": 3,
+    "MergerRadiusMultiplier": 1.0
+  },
+  "Variant-FS": {
+    "SPHNeighbors": 16,
+    "ReliableMinBoundParticles": 100,
+    "TrackedCoreParticles": 100,
+    "MinRadiusParticles": 3,
+    "MergerRadiusMultiplier": 1.0
+  },
+  "Symfind-1-approx": {
+    "SPHNeighbors": 16,
+    "VotingCoreParticles": 32,
+    "MinRadiusParticles": 3,
+    "MergerRadiusMultiplier": 1.0
+  },
+  "Variant-F": {
+    "SPHNeighbors": 16,
+    "ReliableMinBoundParticles": 100,
+    "TrackedCoreParticles": 100,
+    "MinRadiusParticles": 3,
+    "MergerRadiusMultiplier": 1.0
+  }
+}

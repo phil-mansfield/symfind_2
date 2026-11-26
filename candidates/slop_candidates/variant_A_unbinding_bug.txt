@@ -1,0 +1,78 @@
+VariantA tree-unbinding bug report
+Date: 2026-11-02
+Author: Codex (AI-generated report)
+Status: Reproduced; intentionally deferred at Phil's request.
+
+Observed problem
+---------------
+VariantA can retain unbound particles because the local gravitree dependency
+can include self-potential when approximating overlapping nodes. This changes
+the returned bound mass, despite EnergyOptions documenting self exclusion
+for tree potentials.
+
+Relevant code (line numbers from the review)
+------------------------------------------
+candidates/candidate_variant_A.go:101 selects tree iterative unbinding.
+candidates/potential.go:162 calls tree.Evaluate(eps*a, potential).
+../gravitree/evaluate.go:21 accepts an approximation when node-center
+distance squared is smaller than eps squared, including for a leaf and its
+ancestor. walkNodeEvaluate at lines 40-51 checks only i == j before this
+approximation; that does not exclude ancestor/descendant overlap.
+../gravitree/potential.go:35 implements the monopole approximation.
+The paths above are relative to the symfind_2 repository root.
+
+Reproducer
+----------
+Build the current C bridge, then execute from candidates/:
+
+    import numpy as np
+    import wrapper
+
+    n = 17
+    p = {
+        "x": np.zeros((n, 3), dtype=np.float32),
+        "v": np.zeros((n, 3), dtype=np.float32),
+        "id": np.arange(n, dtype=np.int64),
+        "smooth": np.arange(n) < n - 1,
+    }
+    p["x"][:, 0] = np.arange(n) * 1e-4
+    g, mp = 4.3009172706e-6, 1e8
+    p["v"][-1, 0] = np.sqrt(2 * g * mp * 16.5)
+    wrapper.InitCandidate("Variant-A", 987,
+                          {"mp": mp, "eps": 1.},
+                          np.array([0], dtype=np.int64))
+    try:
+        result = wrapper.RunCandidate(
+            "Variant-A", 987,
+            {"a": 1., "HostX": [1000., 0., 0.]}, p)
+    finally:
+        wrapper.DeleteCandidate("Variant-A", 987)
+
+    x = p["x"].astype(float)
+    v = p["v"].astype(float)
+    d2 = np.sum((x[:, None] - x[None, :])**2, axis=2)
+    potential = -g * mp / np.sqrt(1 + d2)
+    np.fill_diagonal(potential, 0.)
+    energy = potential.sum(axis=1)
+    energy += np.sum((v - result["v"])**2, axis=1) / 2
+    print(result["m"], result["particles"][0]["id"])
+    print(energy[-1], p["id"][energy < 0])
+
+Results
+-------
+The selected center is (0.0008, 0, 0) kpc, with zero bulk velocity.
+VariantA returns mass 1.7e9 Msun and bound IDs 0 through 16.
+Direct Plummer pair summation, excluding the diagonal, gives particle 16
+specific energy +215.049053 (km/s)^2. It should be removed. The remaining
+16 stationary particles remain bound, giving final mass 1.6e9 Msun.
+HostX is distant so snapshot merger classification does not affect this
+unbinding reproducer.
+
+Suggested follow-up
+-------------------
+Prevent approximation of overlapping source/target nodes in gravitree.
+Check both ancestor handling and the direction of potential accumulation.
+Add direct-sum comparisons with more particles than LeafSize and spatial
+extent below the softening length. Existing small-N energy tests and the
+many-leaf comparison with very small softening do not cover this case.
+Validate the fix with the bound-mask reproducer above, not just potentials.

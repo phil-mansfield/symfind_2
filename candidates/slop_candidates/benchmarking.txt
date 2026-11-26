@@ -1,0 +1,120 @@
+Tracking benchmarks
+AI-generated implementation notes, 2026-11-02
+
+Every completed driver run writes:
+    plots/<variant>/<suite>/h<host>/benchmark_<variant>_<suite>_h<host>.txt
+
+The common writer in benchmark.py is used for ordinary candidates and the
+standalone Symfind-1 approximation. Reports begin with aggregate times,
+particle-snapshot throughput, and particle-based I/O throughput. They then
+list per-halo timings separately for non-merged and merged snapshots.
+
+Timing definitions
+------------------
+Each call is classified by that snapshot's returned IsMerged flag. This is
+not an ever-merged or final-snapshot classification of the entire halo. The
+same halo can appear in both sections. A lost detection without IsMerged is
+included in the non-merged group; the report gives not_ok_snapshots so this
+work is visible. No persistent merger state is inferred.
+
+Snapshot compute wall time covers run_candidate, including configuration
+encoding, Python/C conversion, the scientific algorithm, diagnostic-particle
+copies, and conversion to the driver's result dtype. Particle-snapshots count
+the valid input records supplied to that call, rather than multiplying by
+the number of internal density/unbinding passes.
+
+Initialization, input loading/setup, plotting, and history-file output are
+timed separately. Aggregate snapshot compute seconds are exactly the sum of
+the merged, non-merged, and unclassified failed snapshot seconds. Throughput is summed particles
+divided by summed time, not the average of per-halo rates.
+
+I/O throughput is PARTICLES PER SECOND. It counts particle records returned
+by shared smooth/current reads across all halo arrays, including unselected
+haloes returned by symlib.Particles.read. The initial smooth read for core-ID
+mapping is included. Counts are not deduplicated by ID. The denominator is
+time inside the particle read calls, including their decoding/unit conversion.
+Metadata loading, reader construction, and core-index setup are recorded
+separately as input setup seconds. I/O is measured once for all variants;
+the same shared I/O summary appears in each report without multiplying it
+by the number of candidates. Mock particles have no measured particle I/O.
+
+Run wall time spans run_host through plot/history output. In a multiple-
+variant run it includes every variant, and is not a per-variant compute time.
+Library imports/loading and final benchmark-text writing are outside it.
+Warm/cold OS cache state is uncontrolled; the report describes one run.
+
+Usage
+-----
+Normal plotting runs automatically write benchmark reports. To avoid plot
+cost while retaining scalar histories and benchmark reports:
+
+    python driver.py --candidate Variant-CS,Variant-FS --sub 12,26 --config tracking_config.json --no-plots
+
+The standalone reference driver defaults to Symfind-1-approx and disables
+plotting. It uses the same target selection, snapshot reader and report
+writer as the ordinary driver:
+
+    python benchmark_symfind1.py --sub 12,26 --config tracking_config.json
+
+Its default Subfind source is ../../symphony_pipeline/subfind.py relative to
+candidates/. Pass --subfind-path /path/to/subfind.py to select another copy.
+The report records the source path and SHA-256 hash. SPHNeighbors and
+VotingCoreParticles are named configuration parameters; defaults 16 and 32
+match the local print_core_catalogue.py.
+
+To share all particle I/O with the ordinary variants in one benchmark run:
+
+    python benchmark_symfind1.py --candidate Variant-A,Variant-C,Variant-D,Variant-E,Variant-F,Variant-CS,Variant-FS,Symfind-1-approx --sub 12,26 --config tracking_config.json
+
+Expanded comparison requested for overnight execution:
+
+    python benchmark_symfind1.py --candidate Variant-A,Variant-C,Variant-CS,Variant-F,Variant-FS,Symfind-1-approx --sub=-1 --npeak-min 300 --config tracking_config.json --variant-plots --continue-reference-errors
+
+This selects non-host subhaloes strictly above mpeak_pre/(mp/h100) = 300,
+using symlib's physical-Msun mpeak_pre. The local MWest host 0 catalogue
+selects 428 subhaloes (37,200 active halo-snapshots per variant). --variant-plots
+enables the usual plots/histories for ordinary variants; the reference writes
+benchmarks only. The output root remains the existing plots directory.
+
+--continue-reference-errors records individual reference-call tracebacks in
+errors_<variant>_<suite>_h<host>.jsonl and continues. Reports with failed calls
+are marked INCOMPLETE. Their elapsed time and particle counts enter the all-
+work totals and a separate unclassified section, not a fabricated merger flag.
+Ordinary candidate failures and input-read failures still stop the run.
+
+overnight_job.json records the exact command, configuration hash, selected
+halo IDs, expected workload and output paths. run_overnight.py executes that
+manifest, records process IDs and atomically updates overnight_status.json.
+The detached launcher redirects the supervisor's own output to
+overnight_supervisor.log; the benchmark/plot driver writes overnight_run.log.
+The command uses caffeinate -i for the duration of the job, preventing idle
+system sleep without changing persistent settings. A successful batch with
+reference failures is distinguished as complete_with_reference_errors.
+
+The approximation calls the imported subfind.subfind on smooth particles,
+votes using actual infall-core IDs, and applies the shared fixed-center Go
+tree iterative unbinding to all valid particles. This avoids the broken local
+Python gravitree.unbind function (uninitialized pe/pr variables) without
+editing that dependency. InputCenter is the bridge candidate for the supplied
+Subfind center and performs no second density search.
+
+This workload omits tidal profiles, the extra Rockstar-centered unbinding,
+catalogue writing/postprocessing and interpolation. Its IsMerged flag uses
+the same current r50 host-distance heuristic as the experimental candidates,
+not all of Symfind-1's postprocessing cuts. The approximation is suitable for
+comparing these expensive routines, not claiming full-pipeline equivalence.
+
+Spherical variants
+------------------
+Variant-CS shares C's density peak, one-pass initial radius, inner velocity
+average and SPH fallback. Both its preliminary and final unbinding use the
+existing SphericalPotential estimator.
+
+Variant-FS shares F's reliable-state selection, saved particle IDs, iterative
+removal from the position/velocity means, and SPH bootstrap/recovery. Both
+unbinding and the most-bound ranking use the spherical estimator.
+
+These variants still use spatial trees for neighbor searches. They do not
+use tree potentials. The existing spherical estimator includes each
+particle's own softened shell, whereas the tree estimator is intended to
+exclude self pairs. The existing one-/two-particle r50=0 convention remains.

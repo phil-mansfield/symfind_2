@@ -1,0 +1,98 @@
+Tracking variants C-F
+AI-generated implementation notes, 2026-11-02
+
+All variants share VariantA's bound-mass calculation, tree potential,
+small-remnant radius convention, and snapshot merger criterion. The deferred
+gravitree bug in variant_A_unbinding_bug.txt remains unfixed.
+
+Variant-C: obtain the smooth-particle density peak and SPH velocity as in A.
+Perform exactly one unbinding evaluation, keeping that center fixed. Estimate
+r50 from its initially bound particles. Replace the velocity with the equal-
+mass mean of initially bound particles within InnerVelocityRadiusFraction*r50.
+Use SPH if r50 is zero or the aperture is empty. Restart full iterative
+unbinding from all input particles using the chosen velocity and fixed peak.
+
+Variant-D: multiply the SPH neighbor count by KernelNeighborMultiplier.
+The default multiplier is four. Density, peak ownership, and velocity all
+use the resulting count, as confirmed by Phil.
+
+Variant-E: use ceil(ReliableKernelFraction * previous reliable bound count)
+neighbors, with a minimum of one, for density, peak ownership, and velocity.
+SPHNeighbors is the initialization fallback until a reliable snapshot exists.
+Neighbor counts exclude the central particle, matching VariantA's convention,
+and are clamped to the available smooth neighbors. Reliable means at least
+ReliableMinBoundParticles bound particles and not merged. A later unreliable
+snapshot leaves the last reliable count unchanged. Current-snapshot results
+only affect subsequent snapshots.
+
+LinearNeighborThreshold (default 128) selects an equivalent large-kernel
+query implementation for performance. It does not change the selected
+neighbors, sorted density summation, or peak ownership. Tests compare those
+outputs exactly against the smaller-kernel path, including distance ties.
+
+Variant-F: save the TrackedCoreParticles most-bound particle IDs from each
+reliable snapshot, ranked using final bound-particle potential plus kinetic
+energy relative to the final center. Follow those IDs at the next snapshot.
+Position and velocity are equal-mass means of their current coordinates.
+During iterative unbinding, permanently removed tracers stop contributing to
+both means. Missing IDs are excluded, not replaced. Bootstrap/recover with A
+if no saved IDs are present, or if every saved tracer becomes unbound; this
+fallback was confirmed by Phil. Reliable snapshots refresh the saved IDs;
+unreliable snapshots retain the older IDs. Each branch owns its own state.
+
+Configuration and invocation
+----------------------------
+The named initialization parameters are documented in TrackingOptions in
+candidate_variants.go. Counts use Config.Ints; fractions/multipliers use
+Config.Floats. tracking_config.json contains the requested defaults.
+
+    python driver.py --candidate Variant-A,Variant-C,Variant-D,Variant-E,Variant-F --sub 12,26 --config tracking_config.json
+
+The driver reads each active snapshot once in current mode and passes the
+same particles to every requested candidate. The initial smooth-mode read
+for infall-core ID mapping is also shared. Plots and scalar history NPZs
+are stored separately by candidate and subhalo. Host-centered positions and
+half-mass radii use physical kpc.
+
+Symfind-1 merger/postprocessing comparison (read-only agent investigation)
+------------------------------------------------------------------------
+../symphony_pipeline/convert_core_catalogue.py:set_ok_flags rejects m_bound<=0,
+f_core==0, and r50_bound > host-centric radius. The radius inequality is
+strict: equality survives there, unlike the inclusive experimental merger
+criterion retained in these candidates.
+
+It also compares Symfind/Rockstar center separation with both half-mass radii
+and rejects the center containing fewer infall-core particles. Ties favor
+Symfind. It removes isolated detections, except for final-snapshot infall.
+Later interpolation can restore rejected internal snapshots to ok=True, with
+is_err=True; the radius cut is not reapplied. There is no permanent merged
+state. symlib.read_symfind copies stored validity rather than applying a new
+merger cut. f_core is the geometric fraction of the 32 original infall cores
+inside r50, not the fraction currently bound.
+
+Source references (relative to symfind_2 root):
+../symphony_pipeline/convert_core_catalogue.py:40-70, 72-169, 243
+../symphony_pipeline/print_core_catalogue.py:234
+../symphony/symlib/lib.py:735
+
+The agent found 12 accepted entries with r50 > host radius in the local
+MWest/Halo004 fid4 catalogue, all flagged is_err. The converter initializes
+its output with np.ones and never clears interp for ordinary rows, so that
+flag alone is not a reliable interpolation counter in the local catalogue.
+
+Completed run: MWest host 0, subhaloes 12 and 26
+------------------------------------------------
+Exit status: 0. Each variant produced 23 projections, two mass-loss
+plots, and two scalar-history NPZ files.
+
+Variant    Sub    Valid snapshots    Merged snapshots    Final mass [Msun]    Final Ok
+Variant-A  12     98                 0                   7.734336e+07         True
+Variant-A  26     77                 1                   0                    False
+Variant-C  12     98                 0                   8.298298e+07         True
+Variant-C  26     77                 1                   0                    False
+Variant-D  12     98                 0                   8.0566e+07           True
+Variant-D  26     39                 0                   0                    False
+Variant-E  12     98                 0                   8.016317e+07         True
+Variant-E  26     63                 1                   0                    False
+Variant-F  12     98                 0                   8.298298e+07         True
+Variant-F  26     82                 1                   0                    False

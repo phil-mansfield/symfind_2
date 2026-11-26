@@ -1,0 +1,11 @@
+survival.py -  survival_time() and convergence_n() compute the distributions of
+			   survival times at a fixed resolution and as a function of
+			   resolution
+
+core_tests.py - mass_function() computes mass functions
+
+core_tests.py - radial_CDF() computes the radial distribution of subhaloes
+
+core_tests.py - plot_mass_loss() plots r(t) vs. a(t) and m(t) vs. a(t)
+
+halo_movie_frames.py - plot_subhalo() plots a projection of the subhalos
