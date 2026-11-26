@@ -26,14 +26,33 @@ func (stage *AnnotateTree) Init(pipe *Pipeline) {
 	stage.StageDependencies = []string{"Config", "InputTree"}
 }
 
-func (stage *AnnotateTree) Run(id uint64, check bool, args map[string]string) error {
+func (stage *AnnotateTree) NumIDs() int {
+	return 2
+}
+
+func (stage *AnnotateTree) Run(id int, check bool, args map[string]string) error {
+
+	switch id {
+	case 0:
+		return stage.parse(check, args)
+	case 1:
+		return stage.annotate(check, args)
+	default:
+		return util.Errorf("Attempted to run the annotate_tree stage with id %d. configure only takes ids up to %d.", id, stage.NumIDs())
+	}
+}
+
+func (stage *AnnotateTree) parse(check bool, args map[string]string) error {
+	_, _ = check, args
+
 	tree, _ := stage.Pipe.GetDataset("Tree")
 	inputTree, _ := stage.Pipe.GetDataset("InputTree")
 
 	outArgs := &TreeArgs{}
-	outData := &TreeData{}
+	outData := newTreeData()
 
 	for i, fname := range inputTree.FileNames(0) {
+		log.Printf("Parsing %s", fname)
 		runtime.GC()
 
 		args := &InputTreeArgs{}
@@ -48,26 +67,19 @@ func (stage *AnnotateTree) Run(id uint64, check bool, args map[string]string) er
 			return err
 		}
 
+		outData.FileName = fname
 		outData.L = stage.Pipe.Config.L
+		outData.Mp = stage.Pipe.Config.Mp
 		outData.F = data.F
 		outData.I = data.I
 
-		outData.HF = map[string][]float64{}
-		outData.HI = map[string][]int{}
-
-		outData.BF = map[string][]float64{}
-		outData.BI = map[string][]int{}
-		outData.BB = map[string][]byte{}
-
-		outData.BBF = map[string][]float64{}
-		outData.BBI = map[string][]int{}
-
-		outData.CF = map[string][]float64{}
-		outData.CI = map[string][]int{}
-
-		if err := annotateTree(outData); err != nil {
-			return err
+		scale, ok := data.F["scale"]
+		if !ok {
+			return util.Errorf("No column named 'scale' in tree file")
 		}
+		outData.Scale = unique(scale)
+		outData.NSnap = len(outData.Scale)
+		outData.NHalo = len(scale)
 
 		fname := path.Join(stage.Pipe.Dir, "Tree.h5")
 
@@ -84,6 +96,84 @@ func (stage *AnnotateTree) Run(id uint64, check bool, args map[string]string) er
 	}
 
 	return nil
+}
+
+func (stage *AnnotateTree) annotate(check bool, args map[string]string) error {
+	_, _ = check, args
+
+	fname := path.Join(stage.Pipe.Dir, "Tree.h5")
+	tree, _ := stage.Pipe.GetDataset("Tree")
+	nBlocks, err := stage.getNBlocks()
+	if err != nil {
+		return err
+	}
+
+	inputNames := []string{
+		"id", "desc_id", "upid", "Depth_first_ID",
+		"Snap_num", "mvir", "x", "y", "z",
+	}
+	inputPaths := make([]string, len(inputNames))
+	for i := range inputNames {
+		inputPaths[i] = fmt.Sprintf("/Data/%s", inputNames[i])
+	}
+
+	// Parallelisation will go here (once it's written)
+	for block := range nBlocks {
+		args := &TreeArgs{Index: block, Names: inputPaths}
+		data := &TreeData{}
+		// This can be done in parallel with the right wrappers
+		if err := tree.Read(fname, args, data); err != nil {
+			return err
+		}
+		if err := annotateTree(data); err != nil {
+			return err
+		}
+
+		// Delete the old names so they don't get rewritten
+		for _, name := range inputNames {
+			if _, ok := data.F[name]; ok {
+				delete(data.F, name)
+			} else if _, ok := data.I[name]; ok {
+				delete(data.I, name)
+			} else {
+				panic("Impossible")
+			}
+		}
+
+		// This cannot be written in parallel.
+		if err := tree.Write(fname, args, data); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (stage *AnnotateTree) getNBlocks() (int, error) {
+	tree, _ := stage.Pipe.GetDataset("Tree")
+	fname := path.Join(stage.Pipe.Dir, "Tree.h5")
+
+	args, data := &TreeArgs{}, &TreeData{}
+	if err := tree.Read(fname, args, data); err != nil {
+		return 0, err
+	} else {
+		return data.NBlocks, nil
+	}
+}
+
+func unique[T cmp.Ordered](x []T) []T {
+	set := map[T]bool{}
+	for i := range x {
+		set[x[i]] = true
+	}
+
+	keys := []T{}
+	for k := range set {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+
+	return keys
 }
 
 func sortInputTree(data *InputTreeData) error {

@@ -29,7 +29,7 @@ type TreeData struct {
 	L, Mp float64
 	Scale []float64
 
-	NSnap, NHalo, NBranch int
+	NBlocks, NSnap, NHalo, NBranch int
 
 	// Data/ floats and ints
 	F map[string][]float64
@@ -91,6 +91,7 @@ func (stage *Tree) Read(fname string, genArgs, genData any) error {
 
 	hdr := fmt.Sprintf("Header/%d", args.Index)
 
+	f.GetAttr("Header", "NBlocks", &data.NBlocks)
 	f.GetAttr(hdr, "NSnap", &data.NSnap)
 	f.GetAttr(hdr, "NHalo", &data.NHalo)
 	f.GetAttr(hdr, "NBranch", &data.NBranch)
