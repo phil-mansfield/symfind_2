@@ -66,3 +66,41 @@
     Give `CalcTracks` and any fallible helpers error-returning interfaces, and
     return those errors through `annotateTree` and `AnnotateTree.Run` with
     enough context to identify the input tree or block.
+
+14. Reconcile scale factors and snapshot numbering in `annotate_tree`.
+    Validate the temporary assumption that every tree block contains every
+    snapshot. Parsing uses sorted unique scale factors as the snapshot
+    scale-factor array; this assumes snapshot numbers are contiguous from
+    zero and scale factors increase with snapshot number. Define handling
+    for blocks with missing snapshots before removing this assumption.
+
+## Resolve cross-block tree references using a shared block
+
+- Stage 0: parse blocks and identify UPID references to branches in other
+  blocks.
+- Stage 1: construct a shared block containing complete branches. Starting
+  from both endpoints of cross-block references, repeatedly include branches
+  connected by UPID or descendant links, in either direction, until the
+  collection is closed.
+- Stage 2: annotate the shared block.
+- Stage 3: annotate the remaining branches in each original block.
+
+Define how references distinguish local and shared branch indices, and whether
+shared branches are moved or copied from their original blocks. Measure both
+the frequency of cross-block references and the resulting closure size: rare
+references may still produce a large shared block.
+
+## Fix issues with restarting stages
+
+(AI summary)
+Add per-ID completion tracking and an explicit resume option so interrupted
+stages can skip successful IDs, including individual snapshots. Record success
+only after outputs are safely closed; unfinished IDs must tolerate partial
+output when rerun. Later IDs must recover required state from disk. Define when
+completion records are cleared and how changes to inputs, configuration, or
+code affect their validity.
+
+## Errors
+
+I need to update this so that HDF5 doesn't rely on panic for propagating
+errors. This is probably an AI-fix.
