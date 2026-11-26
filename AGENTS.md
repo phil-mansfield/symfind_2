@@ -77,6 +77,9 @@
   before the reviewed block and the end marker directly after it. When the
   block begins with a Go doc comment, put a blank line between the begin marker
   and doc comment so the marker does not appear in godoc.
+- When the user supplies a function definition, keep both provenance markers
+  inside its body around AI-authored code. Do not wrap the existing function
+  definition. A wholly AI-authored function may be marked as a whole.
 - Set `review="pending"` for new AI-authored blocks. Only Phil may manually
   change it to `review="approved"`; agents must never approve their own work.
 - After adding a marked block, report its exact `task` value and ask Phil to

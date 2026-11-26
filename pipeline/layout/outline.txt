@@ -1,0 +1,242 @@
+Stage overview
+--------------
+
+The "tag" stage scans through simulation particles files and caches bounding
+boxes and the progression of ownership by different host haloes. These are
+stored in Layout.h5. It is intended to be smaller than a single snapshot
+
+Existing code
+-------------
+
+There is a large amount of existing code in
+    /Users/phil/code/src/github.com/phil-mansfield/symphony_pipeline.
+I strongly prefer using something as close to that exact code as possible
+instead of implementing something new. The key files are
+- tag_particles.go
+- xv.go
+- The parts of lib/ that are used by these files, particularly lib/tag_lib.go
+
+Layout.h5 contents
+------------------
+
+- Fastest-changing index is the last one.
+- int64 values are preferred to uint64 values to minimise user-space bugs.
+
+Header/
+    NSnap     Attr int64 # Snapshot count
+    NFile     Attr int64 # Files-per-snapshot
+	NParticle Attr int64 # Number of (HR) particles
+    NBranch   Attr int64 # Total number of branches
+	NOwner    Attr int64 # Number of (branch, owned particle) pairs	
+    Cubic     Attr bool  # True if a cubic box, false otherwsie
+    BoxWidth  Attr [3]float64 # Dimensions of the periodic box.
+    GridWidth Attr [3]int64   # Size of the ID grid
+    Sizes     Dset [NSnap,NFile]int64 # Sizes of each file
+
+BoundingBoxes/
+    X/
+       Offset Dset [NSnap,NFile,3]float64
+	   Span   Dset [NSnap,NFile,3]float64
+    V/
+       Offset Dset [NSnap,NFile,3]float64
+	   Span   Dset [NSnap,NFile,3]float64
+    ID/
+       Offset Dset [NSnap,NFile,3]int64
+	   Span   Dset [NSnap,NFile,3]int64
+   
+Ownership/
+	NBlock Attr int64 # Number of blocks that the Ownership/ data is
+	                  # broken into. Must be a perfect cube.
+	BlockIDOffset Attr [NBlock,3]int64
+	BlockIDSpan   Attr [NBlock,3]int64
+
+    Owners/ # Index of the branch owning the particle
+        Data Dset []uint8 # Compressed [NOwner]int64
+    Snaps/ # Snapshots of fist ownership
+        Data Dset []uint8 # Compressed [NOwner]uint16
+    Sizes/ # Number of owners associated with a given particle.
+        Data Dset []uint8 # Compressed [NPart]uint8
+
+Internal/
+	BuildInfo    Attr string # String containing build information
+	CommandLine  Attr string # The command line invocation used to generate
+                            # the file.
+	ConfigText   Attr string # The text of the configuration file used to
+                             # generate the file.
+	RestartState Attr uint64 # State needed to specify a restart
+
+Execution order
+---------------
+
+- Loop over snapsots in order:
+  - Compute Sizes from snapshot headers, infer boundaries within a global
+    shared-memory array.
+  - Read snapshots into this array using split-process workers.
+  - Compute bounding boxes on each file.
+  - Update the in-RAM representation of particle ownership.
+  - Output the current slice of Sizes and snaphots
+  - Every nth snapshot, a new file is output, copying over the snapshot-by-
+    snapshot arrays that have already been written and writing updated
+	Ownership/ data. The Ownership/ data changes throughout.
+
+Bounding boxes
+--------------
+
+Bounding boxes are computed for each snapshot in position, velocity, and
+ID-space.
+
+Zoom-ins:
+-  In cases where a zoom-in simulation is being considered, only the
+   high-resolution particles are looked at. A MUSIC config file will be supplied
+   to communicate the layout of the HR region.
+
+Bounding boxes:
+- Bounding boxes are represented as a (offset, span) pair which describes the
+  smallest box which contains all the particles in a set (inclusive). 
+- Some quantities that we want are in periodic space. In this case, the bounding
+  box is defied as the smallest box such that all points are within
+within [0, span] after translating into a periodic [0, L) space with its
+  origin at offset).
+- A periodic bounding box can be approximated using the maximum-gap method
+  described (e.g.) in the appendices of Mansfield & Abel's Guppy paper:
+  - In each dimension, a N = 1024 set of bins is constructed. Each bin contains
+    the smallest and largest point in each bin and starts with a sentinel value
+	representing an empty bin.
+  - The points are looped throughand each bin is updated.
+  - Afterwards, bins are looped through and hte largest gap is found.
+
+Types of bounding boxes:
+- Positions:
+  - Positions may be represented as [3]float32, but bounding boxes will be
+    represented as [3]float64.
+- Velocities:
+  - Positions may be represented as [3]float32 or [3]float16, but bounding boxes
+  	will be represented as [3]float64.
+  - Velocities are non-periodic (i.e. L = infinity)
+  - Velocities aren't used for boundary queries, but their bounding boxes are
+    stored to aid with possible future compression.
+- IDs:
+  - In principle, IDs can be arbitrary. In practice, all relevant codes map them
+    on to positions in the initial conditions.
+  - [[THIS MUST BE CHECKED]] I believe the dominant convention is that if a
+    particle is at (ix, iy, iz) within the IC grid with width (Nx, Ny, Nz), its
+	ID is 1 + iz + iy*Nz + ix*Nz*Ny.
+  - For cosmological simulation Nx = Ny = Nz = Ng, but in zoom-in simulations,
+    this is not neccessarily true.
+  - Because of this, bounding boxes can be drawn around IDs in (ix, iy, iz)
+    space. These are periodic in [0, Ng) for cosmoligcal simulations and
+	non-periodic in zoom-in simulations.
+
+Ownership
+---------
+
+- Each particle has up to 128 hosts it can be owned by,
+  following the Symfind-1 semantics.
+  - Every host main branch is given a unique index and Mpeak,pre, the mpeak
+    value associated with the branch prior to infall.
+  - Once a particle is owned by a branch of Mpeak,pre,i, it cannot be owned
+    by a branch of <= Mpeak,pre,i in a later snpashot.
+  - A particle can be associated with multiple new owners in a single snapshot.
+- Ownership is determined entirely by being contained within Rvir of a main
+  branch.
+- Containment tests are done using chimera's Finder methods.
+- Multiple new owners can be added to a paritcle in a single snapshot.
+- A particle cannot become owned by a halo which is currently a subhalo.
+  - This is different from Symfind-1, which doesn't have this condition.
+
+- Ownership has multiple representations: the on-disk representation, the in-RAM
+  representation, and the branch-by-branch representation.
+  - As the layout mode is running, the in-RAM representation grows continously.
+  - Periodically, the the in-RAM representation is converted into the on-disk
+    representation and written to disk.
+  - The on-disk representation can be read and converted into the in-RAM
+    representation.
+  - After layout finishes, basically all users are going to want to use the
+    branch-by-branch representation.
+
+Supported conversions:
+  - in-RAM -> on-disk
+  - on-disk -> in-RAM
+  - on-disk -> branch-by-branch
+
+Ownership on-disk format
+------------------------
+- Ownership data is the main set of data in this file and may concievably be
+  stored along side a simulation where only a few snpashots can be retained. It
+  is important that it ownership data is small compared to a single snapshot.
+  - A single canonical particle is x = [3]float32, v = [3]float32,
+    id = int32/int64, which is 28-32 bytes per particle.
+- Ownership data is compressed and broken into NBlocks. NBlocks correspond
+  to sub-blocks within ID space.
+  - NBlocks must be a perfect cube, NBlocksSide^3 = NBlocks.
+  - To determine the size of the each block, first compute BlockWidth, the
+    smallest number such that BlockWidth*NBlocksSide >= GridWidth. Then, tile a
+	cube of blocks with sizes BlockWidth^3 and truncate them according to
+	GridSize.
+	- In extreme cases, this may lead to some blocks which are empty.
+- Blocks are the basic work units, but a single work unit may have many threads
+  running on it.
+- Particles are stored in in block order and are sorted by ID within a block.
+- The number of host owners are stored as an array of [NPart]uint8. This is
+  safe in all sane cosmological simulations, but the lowest-mass owners can be
+  silently truncated if more are somehow found.
+- Snapshots of first ownership and owner branch indices are stored as [NOwner]X
+  arrays, which is an implict [NPart][Size[i]]X array.
+- The snapshot of first ownership is stored as uint16, which is also safe. If
+  the user tries to run the code on a simulation with more snapshots, an error
+  should occur.
+
+Ownership in-RAM format
+-----------------------
+
+- The in-RAM format consists of one linked list per block.
+
+
+Ownership branch-by-branch format
+---------------------------------
+
+The branch-by-branch format is just a tuple of
+    {ID: []int64, Snap []uint16, Smooth: []bool}
+arrays for every branch. Smooth is true if this branch was the first one that a
+given particle ever accreted onto.
+
+Compression
+-----------
+
+- [[This is something I should come back to later when there's time.]]
+- The basic compression routine for an array of N-byte data will be to
+  "transpose" the data, meaning that the first bytes of each element are in
+  their own array, the second bytes are in their own arrays, etc. Each of those
+  are compressed with a separate gzip/default routine.
+- Some datasets are "delta encoded", meaning that instead of compressing
+  x_0, x_1, x_2, ..., you compress x_0, (x_1 - x_0 - C), (x_2 - x_1 - C), where
+  C is the minimum value of (x_i+1) - (x_i) across the whole dataset.
+  Differences are computed modulo 2^N_bytes.
+- The method used to compress the data is stored in the first byte. The second
+  byte indicates the type of the data which is being compressed. Depending on
+  the method, there may be additional bytes used to contain compression
+  informaiton.
+
+Compression formats:
+  - Naive: # For completeness, not used.
+        byte - 0
+		byte - type
+		int64 - number of elements
+		[]byte - data stream
+  - Transposition:
+        byte - 1
+		byte - type
+		int64 - number of elements
+		[]byte - data stream
+  - Delta encoding + Transposition: 
+        byte - 2
+		byte - type
+		int64 - C
+		int64 - number of elements
+	    []byte  - data stream
+
+
+Configuration variables
+------------------------
+
+- [[Have an AI work this out]]
