@@ -63,3 +63,6 @@ candidates/non_slop_candidates/test_data/
 *.h5
 *.png
 *.pdf
+*.npz
+
+candidates/non_slop_candidates/symlib/testdata/
