@@ -166,8 +166,8 @@ func (stage *AnnotateTree) collectMissingBranches(check bool, args map[string]st
 		missing.Scale = data.Scale
 		missing.NSnap = data.NSnap
 
-		// AI-GENERATED-BEGIN: v=1; task="empty-missing-path"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
-		// (Phil's note: I completely forgot about the empty path)
+		// AI-GENERATED-BEGIN: v=1; task="no-missing-upids"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
+		// (Phil's note: I completely forgot about the empty path...)
 		if block == 0 {
 			for name := range data.I {
 				missing.I[name] = []int{}
@@ -565,7 +565,7 @@ type MissingHostInfo struct {
 
 // data must be a *Tree
 func initMissingHostInfo(fname string, tree Dataset) (*MissingHostInfo, error) {
-	// AI-GENERATED-BEGIN: v=1; task="empty-shared-tree-cache"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
+	// AI-GENERATED-BEGIN: v=1; task="no-missing-upids"; reviewer="Phil Mansfield"; tool="Codex"; review="approved"
 	data := &TreeData{}
 	if err := tree.Read(fname, &TreeArgs{Index: -1}, data); err != nil {
 		return nil, err
