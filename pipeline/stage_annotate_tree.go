@@ -1051,7 +1051,8 @@ func HostInfo(t *Tracks, m *MissingHostInfo) (edges, branch, first, last []int, 
 
 func CondenseHostInfo(hostSnap, trackIdx []int, missingTrack []bool) (hostBranch, hostFirstSnap, hostLastSnap []int, hostMissing []bool) {
 	// AI-GENERATED-BEGIN: v=1; task="missing-host-ordering"; reviewer="Phil Mansfield"; tool="Codex"; review="approved"
-	// Phil's note: I forgot to account for whether or not the
+	// Phil's note: I forgot to account for whether or not the the host was in
+	// in the missing pool in my initial implementation.
 	idx := make([]int, len(trackIdx))
 	for i := range idx {
 		idx[i] = i
