@@ -38,9 +38,10 @@ type TreeData struct {
 	BF map[string][]float64
 	BI map[string][]int
 	BB map[string][]byte
-	// Hosts/ floats and ints
+	// Hosts/ floats, ints, and bytes
 	HF map[string][]float64
 	HI map[string][]int
+	HB map[string][]byte
 	// BoundingBoxes/ floats and ints
 	BBI map[string][]int
 	BBF map[string][]float64
@@ -55,6 +56,7 @@ func newTreeData() *TreeData {
 		BF: map[string][]float64{}, BI: map[string][]int{},
 		BB: map[string][]byte{},
 		HF: map[string][]float64{}, HI: map[string][]int{},
+		HB:  map[string][]byte{},
 		BBF: map[string][]float64{}, BBI: map[string][]int{},
 		CF: map[string][]float64{}, CI: map[string][]int{},
 	}
@@ -124,7 +126,7 @@ func (stage *Tree) Read(fname string, genArgs, genData any) error {
 		case "Data":
 			I, F = data.I, data.F
 		case "Hosts":
-			I, F = data.HI, data.HF
+			I, F, B = data.HI, data.HF, data.HB
 		case "BoundingBoxes":
 			I, F = data.BBI, data.BBF
 		case "Connections":
@@ -249,6 +251,10 @@ func (stage *Tree) Write(fname string, genArgs, genData any) error {
 	}
 
 	for name, x := range data.HF {
+		f.Dset(hst+"/"+name, x, []int{len(x)})
+	}
+
+	for name, x := range data.HB {
 		f.Dset(hst+"/"+name, x, []int{len(x)})
 	}
 

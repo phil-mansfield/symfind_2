@@ -427,6 +427,17 @@ func assignTracksToTree(tree *TreeData, t *Tracks, mode string) {
 	tree.HI["FirstSnap"] = t.HostFirstSnap
 	tree.HI["LastSnap"] = t.HostLastSnap
 
+	// AI-GENERATED-BEGIN: v=1; task="output-branch-missing"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
+	// Phil: Oops, totally forgot this.
+	missing := make([]byte, len(t.BranchMissing))
+	for i, isMissing := range t.BranchMissing {
+		if isMissing {
+			missing[i] = 1
+		}
+	}
+	tree.HB["BranchMissing"] = missing
+	// AI-GENERATED-END
+
 	if mode == "hosts" {
 		return
 	}
@@ -585,6 +596,7 @@ func initMissingHostInfo(fname string, tree Dataset) (*MissingHostInfo, error) {
 			"/Branches/Edges", "/Branches/Error", "/Branches/MpeakRaw",
 			"/Branches/MpeakPre", "/Branches/Minfall", "/Hosts/Edges",
 			"/Hosts/Branch", "/Hosts/FirstSnap", "/Hosts/LastSnap",
+			"/Hosts/BranchMissing",
 		},
 	}
 	err := tree.Read(fname, args, data)
@@ -614,6 +626,14 @@ func initMissingHostInfo(fname string, tree Dataset) (*MissingHostInfo, error) {
 	t.HostBranch = data.HI["Branch"]
 	t.HostFirstSnap = data.HI["FirstSnap"]
 	t.HostLastSnap = data.HI["LastSnap"]
+
+	// AI-GENERATED-BEGIN: v=1; task="persist-host-reference-flags"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
+	missing := data.HB["BranchMissing"]
+	t.BranchMissing = make([]bool, len(missing))
+	for i := range missing {
+		t.BranchMissing[i] = missing[i] != 0
+	}
+	// AI-GENERATED-END
 
 	return &MissingHostInfo{fname: fname, tree: tree, Tracks: t}, nil
 }
