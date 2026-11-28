@@ -199,7 +199,7 @@ func (stage *AnnotateTree) collectMissingBranches(check bool, args map[string]st
 	}
 
 	haloes := newHaloes(missing)
-	// AI-GENERATED-BEGIN: v=1; task="empty-shared-tree-cache"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
+	// AI-GENERATED-BEGIN: v=1; task="no-missing-upids"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
 	t := &Tracks{MaxSnap: missing.NSnap - 1}
 	if len(haloes.ID) > 0 {
 		t = CalcTracks(haloes, "hosts", nil)
