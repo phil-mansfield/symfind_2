@@ -44,6 +44,7 @@ func TestEmptySharedCache(t *testing.T) {
 					"mvir": {1}, "x": {0}, "y": {0}, "z": {0},
 				}
 				data.HI["MissingUPID"] = []int{}
+				data.HI["MissingID"] = []int{}
 				args := &TreeArgs{Index: block, Overwrite: block == 0}
 				if err := tree.Write(fname, args, data); err != nil {
 					// Report fixture creation failures with the source block.
