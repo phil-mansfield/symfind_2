@@ -75,10 +75,7 @@ func (stage *AnnotateTree) parse(check bool, args map[string]string) error {
 		outData.F = data.F
 		outData.I = data.I
 
-		// Find UPIDs which are in a different block, put them in an array in
-		// the Host blocks.
-		outData.HI["MissingUPID"] = findMissingUPIDs(outData)
-		slices.Sort(outData.HI["MissingUPID"])
+		outData.HI["MissingUPID"], outData.HI["MissingID"] = findMissingIDs(outData)
 
 		scale, ok := data.F["scale"]
 		if !ok {
@@ -105,27 +102,37 @@ func (stage *AnnotateTree) parse(check bool, args map[string]string) error {
 	return nil
 }
 
+// AI-GENERATED-BEGIN: v=1; task="iterative-missing-branch-finding"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
+// Phil: the AI was too eager in nuking my old funcitons here. This is basically
+// just adding IDs toa function that previously only collected UPIDs.
+
 func findMissingUPIDs(data *TreeData) []int {
+	upids, _ := findMissingIDs(data)
+	return upids
+}
+
+func findMissingIDs(data *TreeData) (missingUPIDs, missingIDs []int) {
 	ids, upids := data.I["id"], data.I["upid"]
 	// TODO: put this in a buffer somewhere
-	sortedIDs := make([]int, len(ids))
-	copy(sortedIDs, ids)
+	sortedIDs := slices.Clone(ids)
 	slices.Sort(sortedIDs)
 
-	// TODO: two passes to prevent overly large cap?
-	out := []int{}
-	for i := range upids {
-		if upids[i] == -1 {
+	// Retain both endpoints whenever a host lies outside this block.
+	for i, upid := range upids {
+		if upid == -1 {
 			continue
 		}
-
-		if _, ok := slices.BinarySearch(sortedIDs, upids[i]); !ok {
-			out = append(out, upids[i])
+		if _, ok := slices.BinarySearch(sortedIDs, upid); !ok {
+			missingUPIDs = append(missingUPIDs, upid)
+			missingIDs = append(missingIDs, ids[i], upid)
 		}
 	}
-
-	return out
+	slices.Sort(missingUPIDs)
+	slices.Sort(missingIDs)
+	return missingUPIDs, missingIDs
 }
+
+// AI-GENERATED-END
 
 func (stage *AnnotateTree) collectMissingBranches(check bool, args map[string]string) error {
 	_, _ = check, args
@@ -137,69 +144,15 @@ func (stage *AnnotateTree) collectMissingBranches(check bool, args map[string]st
 		return err
 	}
 
-	missingUPIDs := []int{}
-
-	for block := range nBlocks {
-		args := &TreeArgs{Index: block, Names: []string{"/Hosts/MissingUPID"}}
-		data := &TreeData{}
-		if err := tree.Read(fname, args, data); err != nil {
-			return err
-		}
-
-		missingUPIDs = append(missingUPIDs, data.HI["MissingUPID"]...)
+	// AI-GENERATED-BEGIN: v=1; task="iterative-missing-branch-finding"; reviewer="Phil Mansfield"; tool="Codex"; review="approved"
+	missing, err := collectSharedBranches(fname, tree, nBlocks)
+	if err != nil {
+		return err
 	}
-	slices.Sort(missingUPIDs)
-
-	missing := newTreeData()
-	missing.FileName = "Shared block"
-	for block := range nBlocks {
-		// TODO: this code is repeated several times and should be pulled out
-		// into a helper function.
-		args := &TreeArgs{Index: block, Names: haloTreeArgsNames}
-		data := &TreeData{}
-		if err := tree.Read(fname, args, data); err != nil {
-			return err
-		}
-
-		missing.L = data.L
-		missing.Mp = data.Mp
-		missing.Scale = data.Scale
-		missing.NSnap = data.NSnap
-
-		// AI-GENERATED-BEGIN: v=1; task="no-missing-upids"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
-		// (Phil's note: I completely forgot about the empty path...)
-		if block == 0 {
-			for name := range data.I {
-				missing.I[name] = []int{}
-			}
-			for name := range data.F {
-				missing.F[name] = []float64{}
-			}
-		}
-		// AI-GENERATED-END
-
-		haloes := newHaloes(data)
-		t := CalcTracks(haloes, "edges", nil)
-
-		id, upid := data.I["id"], data.I["upid"]
-
-		// Find all the branches with IDs in the missing set and add them to
-		// missingBlock
-		for i := range t.N {
-			start, end := t.Starts[i], t.Ends[i]
-			for j := start; j < end; j++ {
-				_, hasID := slices.BinarySearch(missingUPIDs, id[j])
-				_, hasUPID := slices.BinarySearch(missingUPIDs, upid[j])
-				if hasID || hasUPID {
-					appendTreeData(missing, data, start, end)
-					break
-				}
-			}
-		}
-	}
+	// AI-GENERATED-END
 
 	haloes := newHaloes(missing)
-	// AI-GENERATED-BEGIN: v=1; task="no-missing-upids"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
+	// AI-GENERATED-BEGIN: v=1; task="no-missing-upids"; reviewer="Phil Mansfield"; tool="Codex"; review="approved"
 	t := &Tracks{MaxSnap: missing.NSnap - 1}
 	if len(haloes.ID) > 0 {
 		t = CalcTracks(haloes, "hosts", nil)
@@ -244,6 +197,171 @@ func (stage *AnnotateTree) collectMissingBranches(check bool, args map[string]st
 
 	return nil
 }
+
+// AI-GENERATED-BEGIN: v=1; task="iterative-missing-branch-finding"; reviewer="Phil Mansfield"; tool="Codex"; review="approved"
+
+// Phil: The basic idea here is to create links to everything that's a host or
+// subhalo of something in the missing set. Then you keep iterating until
+// you can't find any new branches.
+
+type branchRef struct {
+	block, branch int
+}
+
+func collectSharedBranches(
+	fname string, tree Dataset, nBlocks int,
+) (*TreeData, error) {
+	// Phil: Grab all the merged /Hosts/MissingID values.
+	ids, err := readMissingIDs(fname, tree, nBlocks)
+	if err != nil {
+		return nil, err
+	}
+
+	// Phil: selected is the set of branches that follows the full chain of
+	// hosts ans subhaloes in all directions.
+	selected := map[branchRef]bool{}
+
+	// Phil: Loop through all the blocks and then interate until convergence in
+	// that block.
+	if err := scanSharedBranches(fname, tree, nBlocks, ids, selected); err != nil {
+		return nil, err
+	}
+
+	// Copy to the in-RAM TreeData for our -1 block.
+	return copySharedBranches(fname, tree, nBlocks, selected)
+}
+
+func readMissingIDs(
+	fname string, tree Dataset, nBlocks int,
+) (map[int]bool, error) {
+	// Phil: this is mostly I/O boiler-plate + adding-to-a-set boiler-plate
+	ids := map[int]bool{}
+	for block := range nBlocks {
+		args := &TreeArgs{Index: block, Names: []string{"/Hosts/MissingID"}}
+		data := &TreeData{}
+		if err := tree.Read(fname, args, data); err != nil {
+			return nil, err
+		}
+		for _, id := range data.HI["MissingID"] {
+			ids[id] = true
+		}
+	}
+	return ids, nil
+}
+
+func scanSharedBranches(
+	fname string, tree Dataset, nBlocks int,
+	seeds map[int]bool, selected map[branchRef]bool,
+) error {
+	for block := range nBlocks {
+		// Phil: I/O boiler-plate
+		args := &TreeArgs{Index: block, Names: []string{
+			"/Data/id", "/Data/upid", "/Data/desc_id", "/Data/Depth_first_ID",
+		}}
+		data := &TreeData{}
+		if err := tree.Read(fname, args, data); err != nil {
+			return err
+		}
+		id, upid := data.I["id"], data.I["upid"]
+
+		// Phil: find branch edges
+		edges := Edges(&Haloes{
+			ID: id, DescID: data.I["desc_id"], DFID: data.I["Depth_first_ID"],
+		})
+
+		// Phil: starting set of branches to keep an eye on.
+		ids := make(map[int]bool, len(seeds))
+		for id := range seeds {
+			ids[id] = true
+		}
+
+		// Phil: Iteratively expand the set of branches in the missing set.
+		for {
+			added := expandSharedBranches(block, id, upid, edges, ids, selected)
+			if added == 0 {
+				break
+			}
+		}
+	}
+	return nil
+}
+
+func expandSharedBranches(
+	block int, id, upid, edges []int,
+	ids map[int]bool, selected map[branchRef]bool,
+) int {
+	added := 0
+	for branch := 0; branch < len(edges)-1; branch++ {
+		ref := branchRef{block: block, branch: branch}
+		if selected[ref] {
+			continue
+		}
+		start, end := edges[branch], edges[branch+1]
+		for j := start; j < end; j++ {
+			if !ids[id[j]] && !ids[upid[j]] {
+				continue
+			}
+
+			selected[ref] = true
+			added++
+			for k := start; k < end; k++ {
+				ids[id[k]] = true
+				if upid[k] != -1 {
+					ids[upid[k]] = true
+				}
+			}
+			break
+		}
+	}
+	return added
+}
+
+func copySharedBranches(
+	fname string, tree Dataset, nBlocks int, selected map[branchRef]bool,
+) (*TreeData, error) {
+	// Phil: This is basically all I/O boiler-plate
+
+	missing := newTreeData()
+	missing.FileName = "Shared block"
+	for block := range nBlocks {
+		args := &TreeArgs{Index: block, Names: haloTreeArgsNames}
+		data := &TreeData{}
+		if err := tree.Read(fname, args, data); err != nil {
+			return nil, err
+		}
+		missing.L = data.L
+		missing.Mp = data.Mp
+		missing.Scale = data.Scale
+		missing.NSnap = data.NSnap
+
+		if block == 0 {
+			for name := range data.I {
+				missing.I[name] = []int{}
+			}
+			for name := range data.F {
+				missing.F[name] = []float64{}
+			}
+		}
+
+		edges := Edges(newHaloes(data))
+		for branch := 0; branch < len(edges)-1; branch++ {
+			if selected[branchRef{block: block, branch: branch}] {
+				appendTreeData(missing, data, edges[branch], edges[branch+1])
+			}
+		}
+	}
+
+	missing.NHalo = len(missing.I["id"])
+	missing.NBranch = len(selected)
+
+	// Phil: make sure there are no missing UPIDs in the -1 block itself
+	if unresolved := findMissingUPIDs(missing); len(unresolved) > 0 {
+		return nil, util.Errorf("Shared block is missing UPID %d after branch selection.", unresolved[0])
+	}
+	return missing, nil
+}
+
+// AI-GENERATED-END
 
 // Append all elements of src.I and src.F within the range [start:end] to the
 // corresponding fields in dst. Fields are created if they do not exist.
