@@ -696,7 +696,7 @@ func CalcTracks(h *Haloes, mode string, m *MissingHostInfo) *Tracks {
 	// Host information
 
 	t.HostIdx, t.HostSnap, t.HostMissing = FindAllHosts(h, t, m)
-	t.TrackIdx, t.Children = FindTrackIndices(h, t, m)
+	t.TrackIdx = FindTrackIndices(h, t, m)
 
 	t.IsReverseMerger = IsReverseMerger(h, t, m)
 	t.IsReverseSub = IsReverseSub(h, t, m)
@@ -717,6 +717,7 @@ func CalcTracks(h *Haloes, mode string, m *MissingHostInfo) *Tracks {
 
 	// Connections
 
+	t.Children = FindDescendantIndices(h, t)
 	t.Parents, t.ParentsEdges = Parents(h, t)
 
 	return t
@@ -839,11 +840,10 @@ func FindAllHosts(h *Haloes, t *Tracks, m *MissingHostInfo) ([][]int, [][]int, [
 	return outIdx, outSnap, outMissing
 }
 
-func FindTrackIndices(h *Haloes, t *Tracks, m *MissingHostInfo) (trackIdx [][]int, descIdx []int) {
+func FindTrackIndices(h *Haloes, t *Tracks, m *MissingHostInfo) [][]int {
 	// TODO: rewrite by binary searching on t.Edges?
 
-	trackIdx = make([][]int, t.N)
-	descIdx = make([]int, t.N)
+	trackIdx := make([][]int, t.N)
 	// The original version re-used Snap's buffer here, but I think that's
 	// playing with fire.
 	idxTable := make([]int, len(h.Snap))
@@ -867,12 +867,30 @@ func FindTrackIndices(h *Haloes, t *Tracks, m *MissingHostInfo) (trackIdx [][]in
 				trackIdx[i][j] = idxTable[t.HostIdx[i][j]]
 			}
 		}
+	}
 
+	return trackIdx
+}
+
+func FindDescendantIndices(h *Haloes, t *Tracks) []int {
+	descIdx := make([]int, t.N)
+	// The original version re-used Snap's buffer here, but I think that's
+	// playing with fire.
+	idxTable := make([]int, len(h.Snap))
+
+	for i := range t.Starts {
+		for j := t.Starts[i]; j < t.Ends[i]; j++ {
+			idxTable[j] = i
+		}
+	}
+
+	for i := range t.N {
 		descID := h.DescID[t.Starts[i]]
 		if descID == -1 {
 			descIdx[i] = -1
 			continue
 		}
+
 		idx, ok := h.IDTable.Find(descID)
 		if !ok {
 			panic(fmt.Sprintf("Could not find descdant ID, %d for halo %d (index = %d, branch = %d)", descID, h.ID[t.Starts[i]], t.Starts[i], i))
@@ -880,7 +898,7 @@ func FindTrackIndices(h *Haloes, t *Tracks, m *MissingHostInfo) (trackIdx [][]in
 		descIdx[i] = idxTable[idx]
 	}
 
-	return trackIdx, descIdx
+	return descIdx
 }
 
 func IsReverseMerger(h *Haloes, t *Tracks, m *MissingHostInfo) [][]bool {
@@ -900,7 +918,11 @@ func IsReverseMerger(h *Haloes, t *Tracks, m *MissingHostInfo) [][]bool {
 				// range, that means the "host" merged with the descendant.
 				k, ok := h.IDTable.Find(h.DescID[start])
 				if !ok {
-					panic(fmt.Sprintf("Unable to find DescID %d for halo %d", h.DescID[start], start))
+					// This is a rare edge case that can occur when working on
+					// the -1 block in "hosts" mode. The fact that the branch
+					// is not present means that it couldn't possibly set
+					// out[i][j] = true
+					continue
 				}
 				out[i][j] = h.DFID[k] >= minID && h.DFID[k] <= maxID
 			}
