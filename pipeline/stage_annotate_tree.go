@@ -166,6 +166,18 @@ func (stage *AnnotateTree) collectMissingBranches(check bool, args map[string]st
 		missing.Scale = data.Scale
 		missing.NSnap = data.NSnap
 
+		// AI-GENERATED-BEGIN: v=1; task="empty-missing-path"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
+		// (Phil's note: I completely forgot about the empty path)
+		if block == 0 {
+			for name := range data.I {
+				missing.I[name] = []int{}
+			}
+			for name := range data.F {
+				missing.F[name] = []float64{}
+			}
+		}
+		// AI-GENERATED-END
+
 		haloes := newHaloes(data)
 		t := CalcTracks(haloes, "edges", nil)
 
@@ -187,8 +199,13 @@ func (stage *AnnotateTree) collectMissingBranches(check bool, args map[string]st
 	}
 
 	haloes := newHaloes(missing)
-	t := CalcTracks(haloes, "hosts", nil)
-	assignTracksToTree(missing, t, "hosts")
+	// AI-GENERATED-BEGIN: v=1; task="empty-shared-tree-cache"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
+	t := &Tracks{MaxSnap: missing.NSnap - 1}
+	if len(haloes.ID) > 0 {
+		t = CalcTracks(haloes, "hosts", nil)
+		assignTracksToTree(missing, t, "hosts")
+	}
+	// AI-GENERATED-END
 
 	// -1 is the block for all boundary-cross haloes
 	if err := tree.Write(fname, &TreeArgs{Index: -1}, missing); err != nil {
@@ -548,6 +565,19 @@ type MissingHostInfo struct {
 
 // data must be a *Tree
 func initMissingHostInfo(fname string, tree Dataset) (*MissingHostInfo, error) {
+	// AI-GENERATED-BEGIN: v=1; task="empty-shared-tree-cache"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
+	data := &TreeData{}
+	if err := tree.Read(fname, &TreeArgs{Index: -1}, data); err != nil {
+		return nil, err
+	}
+	if data.NBranch == 0 {
+		return &MissingHostInfo{
+			fname:  fname,
+			tree:   tree,
+			Tracks: &Tracks{MaxSnap: data.NSnap - 1},
+		}, nil
+	}
+	// AI-GENERATED-END
 
 	args := &TreeArgs{
 		Index: -1,
@@ -557,7 +587,6 @@ func initMissingHostInfo(fname string, tree Dataset) (*MissingHostInfo, error) {
 			"/Hosts/Branch", "/Hosts/FirstSnap", "/Hosts/LastSnap",
 		},
 	}
-	data := &TreeData{}
 	err := tree.Read(fname, args, data)
 	if err != nil {
 		return nil, err
