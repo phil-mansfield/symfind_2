@@ -151,7 +151,7 @@ func (stage *AnnotateTree) collectMissingBranches(check bool, args map[string]st
 	slices.Sort(missingUPIDs)
 
 	missing := newTreeData()
-	var L float64
+	missing.FileName = "Shared block"
 	for block := range nBlocks {
 		// TODO: this code is repeated several times and should be pulled out
 		// into a helper function.
@@ -161,7 +161,10 @@ func (stage *AnnotateTree) collectMissingBranches(check bool, args map[string]st
 			return err
 		}
 
-		L = data.L
+		missing.L = data.L
+		missing.Mp = data.Mp
+		missing.Scale = data.Scale
+		missing.NSnap = data.NSnap
 
 		haloes := newHaloes(data)
 		t := CalcTracks(haloes, "edges", nil)
@@ -183,7 +186,6 @@ func (stage *AnnotateTree) collectMissingBranches(check bool, args map[string]st
 		}
 	}
 
-	missing.L = L
 	haloes := newHaloes(missing)
 	t := CalcTracks(haloes, "hosts", nil)
 	assignTracksToTree(missing, t, "hosts")
@@ -252,7 +254,8 @@ func newHaloes(tree *TreeData) *Haloes {
 	// Consistent-trees naminch scheme
 	// TODO - switch on other pre-baked naming schemes
 	return &Haloes{
-		L: tree.L,
+		L:     tree.L,
+		NSnap: tree.NSnap,
 
 		ID:     tree.I["id"],
 		DescID: tree.I["desc_id"],
@@ -421,7 +424,8 @@ func assignTracksToTree(tree *TreeData, t *Tracks, mode string) {
 
 // Haloes is a collection of raw columns from the tree.dat files.
 type Haloes struct {
-	L float64
+	L     float64
+	NSnap int
 
 	ID, DescID, UPID, DFID, Snap []int
 
@@ -622,7 +626,7 @@ func CalcTracks(h *Haloes, mode string, m *MissingHostInfo) *Tracks {
 
 	// Header
 
-	t.MaxSnap = slices.Max(h.Snap)
+	t.MaxSnap = h.NSnap - 1
 	t.NHalo = len(h.Snap)
 
 	// Branches

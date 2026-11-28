@@ -113,13 +113,14 @@ func (stage *Tree) Read(fname string, genArgs, genData any) error {
 		var (
 			I map[string][]int
 			F map[string][]float64
+			B map[string][]byte
 		)
 		// It was a stupid decision to structure things like this.
 		switch grp {
 		case "Header":
 			return fmt.Errorf("Header filed are read automatically by Tree.Read and should not be passed as an argument to Tree.Read.")
 		case "Branches":
-			I, F = data.BI, data.BF
+			I, F, B = data.BI, data.BF, data.BB
 		case "Data":
 			I, F = data.I, data.F
 		case "Hosts":
@@ -140,8 +141,14 @@ func (stage *Tree) Read(fname string, genArgs, genData any) error {
 		case "[]float64":
 			F[dset] = make([]float64, n[0])
 			f.Get(idxName, F[dset])
+		case "[]byte":
+			if B == nil {
+				return fmt.Errorf("Byte dataset %s is not supported in group %s.", dset, grp)
+			}
+			B[dset] = make([]byte, n[0])
+			f.Get(idxName, B[dset])
 		default:
-			return fmt.Errorf("No dataset named %s in %s.", dset, fname)
+			return fmt.Errorf("Unsupported dataset type %s for %s in %s.", typ, dset, fname)
 		}
 	}
 
@@ -273,8 +280,6 @@ func updateNBlocks(f *hdf5.File, nBlocks int) {
 		}
 	}
 }
-
-// TODO: need to handle reading byte fields
 
 // treeInfoStrings returns the names and types of the /Data/ fields separated
 // by semicolons, the format expected by /Header/Names and /Header/Types. Names
