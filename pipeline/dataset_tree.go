@@ -142,9 +142,11 @@ func (stage *Tree) Read(fname string, genArgs, genData any) error {
 			F[dset] = make([]float64, n[0])
 			f.Get(idxName, F[dset])
 		case "[]byte":
+			// AI-GENERATED-BEGIN: v=1; task="read-tree-byte-fields"; reviewer="Phil Mansfield"; tool="Codex"; review="approved"
 			if B == nil {
 				return fmt.Errorf("Byte dataset %s is not supported in group %s.", dset, grp)
 			}
+			// AI-GENERATED-END
 			B[dset] = make([]byte, n[0])
 			f.Get(idxName, B[dset])
 		default:
