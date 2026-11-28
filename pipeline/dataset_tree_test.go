@@ -31,6 +31,7 @@ func TestHostFlags(t *testing.T) {
 			tracks := &Tracks{
 				N: 1, NHalo: 1, MaxSnap: 0,
 				Edges: []int{0, 1}, Error: []byte{0},
+				Starts: []int{0}, IsReverseSub: [][]bool{make([]bool, n)},
 				HostEdges: []int{0, n}, HostBranch: make([]int, n),
 				HostFirstSnap: make([]int, n), HostLastSnap: make([]int, n),
 				BranchMissing: test.flags,
@@ -44,6 +45,7 @@ func TestHostFlags(t *testing.T) {
 			data.FileName = "test tree"
 			data.I["id"] = []int{1}
 			assignTracksToTree(data, tracks, "hosts")
+			cacheReverseSub(data, newHaloes(data), tracks)
 			if got, want := data.HB["BranchMissing"], test.want; !slices.Equal(got, want) {
 				// Check the documented 0/1 encoding before writing the file.
 				t.Errorf("Encode host flags %v: got %v, want %v", test.flags, got, want)

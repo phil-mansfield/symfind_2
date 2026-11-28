@@ -160,6 +160,10 @@ func (stage *AnnotateTree) collectMissingBranches(check bool, args map[string]st
 	}
 	// AI-GENERATED-END
 
+	// AI-GENERATED-BEGIN: v=1; task="cache-shared-host-classifications"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
+	cacheReverseSub(missing, haloes, t)
+	// AI-GENERATED-END
+
 	// -1 is the block for all boundary-cross haloes
 	if err := tree.Write(fname, &TreeArgs{Index: -1}, missing); err != nil {
 		return err
@@ -690,7 +694,67 @@ type MissingHostInfo struct {
 
 	UPID, Branch []int   // UPIDs and branch indices of missing hosts
 	Tracks       *Tracks // Tracks of all missing hosts and all their children
+
+	ReverseSubByBranch map[int][]bool // Keyed by the branch's first halo ID.
 }
+
+// AI-GENERATED-BEGIN: v=1; task="cache-shared-host-classifications"; reviewer="Phil Mansfield"; tool="Codex"; review="approved"
+func cacheReverseSub(data *TreeData, h *Haloes, t *Tracks) {
+	// Shared-block branch IDs are first-halo IDs, independent of block indices.
+	ids := make([]int, t.N)
+	edges := make([]int, t.N+1)
+	for i := range t.N {
+		ids[i] = h.ID[t.Starts[i]]
+		edges[i+1] = edges[i] + len(t.IsReverseSub[i])
+	}
+
+	// These offsets describe host observations, not condensed host intervals.
+	flags := make([]byte, edges[t.N])
+	for i := range t.N {
+		for j, flag := range t.IsReverseSub[i] {
+			if flag {
+				flags[edges[i]+j] = 1
+			}
+		}
+	}
+	data.BI["ReverseSubID"] = ids
+	data.BI["ReverseSubEdges"] = edges
+	data.BB["ReverseSub"] = flags
+}
+
+func loadReverseSubCache(data *TreeData) (map[int][]bool, error) {
+	ids := data.BI["ReverseSubID"]
+	edges := data.BI["ReverseSubEdges"]
+	flags := data.BB["ReverseSub"]
+	if len(ids) != data.NBranch || len(edges) != len(ids)+1 {
+		return nil, util.Errorf("Shared reverse-subhalo cache has inconsistent branch counts.")
+	}
+	if edges[0] != 0 || edges[len(ids)] != len(flags) {
+		return nil, util.Errorf("Shared reverse-subhalo cache has inconsistent flag offsets.")
+	}
+
+	cache := make(map[int][]bool, len(ids))
+	for i, id := range ids {
+		start, end := edges[i], edges[i+1]
+		if start < 0 || start > end || end > len(flags) {
+			return nil, util.Errorf("Invalid reverse-subhalo offsets [%d, %d) for branch ID %d.", start, end, id)
+		}
+		if _, exists := cache[id]; exists {
+			return nil, util.Errorf("Duplicate branch ID %d in shared reverse-subhalo cache.", id)
+		}
+		out := make([]bool, end-start)
+		for j, flag := range flags[start:end] {
+			if flag > 1 {
+				return nil, util.Errorf("Invalid reverse-subhalo flag %d for branch ID %d.", flag, id)
+			}
+			out[j] = flag != 0
+		}
+		cache[id] = out
+	}
+	return cache, nil
+}
+
+// AI-GENERATED-END
 
 // data must be a *Tree
 func initMissingHostInfo(fname string, tree Dataset) (*MissingHostInfo, error) {
@@ -714,7 +778,8 @@ func initMissingHostInfo(fname string, tree Dataset) (*MissingHostInfo, error) {
 			"/Branches/Edges", "/Branches/Error", "/Branches/MpeakRaw",
 			"/Branches/MpeakPre", "/Branches/Minfall", "/Hosts/Edges",
 			"/Hosts/Branch", "/Hosts/FirstSnap", "/Hosts/LastSnap",
-			"/Hosts/BranchMissing",
+			"/Hosts/BranchMissing", "/Branches/ReverseSubID",
+			"/Branches/ReverseSubEdges", "/Branches/ReverseSub",
 		},
 	}
 	err := tree.Read(fname, args, data)
@@ -745,7 +810,7 @@ func initMissingHostInfo(fname string, tree Dataset) (*MissingHostInfo, error) {
 	t.HostFirstSnap = data.HI["FirstSnap"]
 	t.HostLastSnap = data.HI["LastSnap"]
 
-	// AI-GENERATED-BEGIN: v=1; task="persist-host-reference-flags"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
+	// AI-GENERATED-BEGIN: v=1; task="persist-host-reference-flags"; reviewer="Phil Mansfield"; tool="Codex"; review="approved"
 	missing := data.HB["BranchMissing"]
 	t.BranchMissing = make([]bool, len(missing))
 	for i := range missing {
@@ -753,7 +818,16 @@ func initMissingHostInfo(fname string, tree Dataset) (*MissingHostInfo, error) {
 	}
 	// AI-GENERATED-END
 
-	return &MissingHostInfo{fname: fname, tree: tree, Tracks: t}, nil
+	// AI-GENERATED-BEGIN: v=1; task="cache-shared-host-classifications"; reviewer="Phil Mansfield"; tool="Codex"; review="approved"
+	reverseSub, err := loadReverseSubCache(data)
+	if err != nil {
+		return nil, err
+	}
+	// AI-GENERATED-END
+	return &MissingHostInfo{
+		fname: fname, tree: tree, Tracks: t,
+		ReverseSubByBranch: reverseSub,
+	}, nil
 }
 
 func (m *MissingHostInfo) Update(block int) error {
@@ -1027,7 +1101,9 @@ func IsReverseMerger(h *Haloes, t *Tracks, m *MissingHostInfo) [][]bool {
 
 		minID, maxID := h.DFID[t.Starts[i]], h.DFID[t.Ends[i]-1]
 		for j := range t.HostIdx[i] {
-			// The last halo of the host (first in DF order)
+			if t.HostMissing[i][j] {
+				continue
+			}
 			start := t.Starts[t.TrackIdx[i][j]]
 			// If the descendent is -1, that means this wasn't a merger
 			// and we're okay
@@ -1051,55 +1127,65 @@ func IsReverseMerger(h *Haloes, t *Tracks, m *MissingHostInfo) [][]bool {
 }
 
 func IsReverseSub(h *Haloes, t *Tracks, m *MissingHostInfo) [][]bool {
-	out := make([][]bool, len(t.HostIdx))
+	// AI-GENERATED-BEGIN: v=1; task="cache-shared-host-classifications"; reviewer="Phil Mansfield"; tool="Codex"; review="approved"
+	out := make([][]bool, t.N)
+	for i := range t.N {
+		branchID := h.ID[t.Starts[i]]
+		if m != nil {
+			if flags, ok := m.ReverseSubByBranch[branchID]; ok {
+				if len(flags) != len(t.HostIdx[i]) {
+					panic(fmt.Sprintf("Cached reverse-subhalo flag count for branch ID %d is %d; want %d.", branchID, len(flags), len(t.HostIdx[i])))
+				}
+				out[i] = slices.Clone(flags)
+				continue
+			}
+		}
+		for _, missing := range t.HostMissing[i] {
+			if missing {
+				panic(fmt.Sprintf("No cached reverse-subhalo flags for branch ID %d with a shared host.", branchID))
+			}
+		}
+		out[i] = reverseSubLocal(h, t, i)
+	}
+	return out
+	// AI-GENERATED-END
+}
 
-	for i := range out {
-		out[i] = make([]bool, len(t.HostIdx[i]))
+// reverseSubLocal performs both passes of the original per-branch calculation.
+func reverseSubLocal(h *Haloes, t *Tracks, i int) []bool {
+	out := make([]bool, len(t.HostIdx[i]))
+	minID, maxID := h.DFID[t.Starts[i]], h.DFID[t.Ends[i]-1]
+	for j := range t.HostIdx[i] {
+		// Last halo of the host (first in DF order)
+		start := t.Starts[t.TrackIdx[i][j]]
 
-		minID, maxID := h.DFID[t.Starts[i]], h.DFID[t.Ends[i]-1]
-		for j := range t.HostIdx[i] {
-			// Last halo of the host (first in DF order)
-			start := t.Starts[t.TrackIdx[i][j]]
-
-			// Loop from last host halo to the timestep after the host-sub
-			// pairing was found
-			for k := start; k < t.HostIdx[i][j]; k++ {
-				// Skip snapshots where the "host" is still a central
-				if h.UPID[k] != -1 {
-					// Check if the "host" is a later subhalo of the current
-					// subhalo
-					l, ok := h.IDTable.Find(h.UPID[k])
-					if !ok {
-						panic(fmt.Sprintf("Unable to find UPID %d for halo %d", h.UPID[k], k))
-					}
-
-					if h.DFID[l] >= minID && h.DFID[l] <= maxID {
-						out[i][j] = true
-						break
-					}
+		// Loop from last halo of the host to just after this observation.
+		for k := start; k < t.HostIdx[i][j]; k++ {
+			if h.UPID[k] != -1 {
+				l, ok := h.IDTable.Find(h.UPID[k])
+				if !ok {
+					panic(fmt.Sprintf("Unable to find UPID %d for halo %d", h.UPID[k], k))
+				}
+				if h.DFID[l] >= minID && h.DFID[l] <= maxID {
+					out[j] = true
+					break
 				}
 			}
 		}
 	}
 
-	// Do a second pass to make sure that if something gets flagged as a
-	// reverse sub and then later gets flagged as a normal subhalo, the
-	// earlier reverse subhalo classification gets removed.
-
-	for i := range out {
-		for j := range out[i] {
-			if out[i][j] {
-				for k := range j {
-					if t.TrackIdx[i][j] == t.TrackIdx[i][k] &&
-						t.HostMissing[i][j] == t.HostMissing[i][k] && !out[i][k] {
-						out[i][j] = false
-						break
-					}
+	// A later normal association with the same host clears an earlier flag.
+	for j := range out {
+		if out[j] {
+			for k := range j {
+				if t.TrackIdx[i][j] == t.TrackIdx[i][k] &&
+					t.HostMissing[i][j] == t.HostMissing[i][k] && !out[k] {
+					out[j] = false
+					break
 				}
 			}
 		}
 	}
-
 	return out
 }
 
@@ -1130,7 +1216,13 @@ func IsValidHost(h *Haloes, t *Tracks, m *MissingHostInfo) [][]bool {
 		out[i] = make([]bool, len(t.TrackIdx[i]))
 		for j := range out[i] {
 			k := t.TrackIdx[i][j]
-			out[i][j] = t.IsReal[k] && !t.IsDisappear[k] &&
+			// AI-GENERATED-BEGIN: v=1; task="cache-shared-host-classifications"; reviewer="Phil Mansfield"; tool="Codex"; review="pending"
+			host := t
+			if t.HostMissing[i][j] {
+				host = m.Tracks
+			}
+			// AI-GENERATED-END
+			out[i][j] = host.IsReal[k] && !host.IsDisappear[k] &&
 				!t.IsReverseMerger[i][j] && !t.IsReverseSub[i][j]
 
 		}
