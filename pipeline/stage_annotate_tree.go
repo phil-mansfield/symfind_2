@@ -930,7 +930,8 @@ func IsReverseSub(h *Haloes, t *Tracks, m *MissingHostInfo) [][]bool {
 		for j := range out[i] {
 			if out[i][j] {
 				for k := range j {
-					if t.TrackIdx[i][j] == t.TrackIdx[i][k] && !out[i][k] {
+					if t.TrackIdx[i][j] == t.TrackIdx[i][k] &&
+						t.HostMissing[i][j] == t.HostMissing[i][k] && !out[i][k] {
 						out[i][j] = false
 						break
 					}
@@ -1049,14 +1050,29 @@ func HostInfo(t *Tracks, m *MissingHostInfo) (edges, branch, first, last []int, 
 }
 
 func CondenseHostInfo(hostSnap, trackIdx []int, missingTrack []bool) (hostBranch, hostFirstSnap, hostLastSnap []int, hostMissing []bool) {
-	// TODO: rewrite to reduce heap allocations
-	idx := vec.Argsort(trackIdx)
+	// AI-GENERATED-BEGIN: v=1; task="missing-host-ordering"; reviewer="Phil Mansfield"; tool="Codex"; review="approved"
+	// Phil's note: I forgot to account for whether or not the
+	idx := make([]int, len(trackIdx))
+	for i := range idx {
+		idx[i] = i
+	}
+	slices.SortFunc(idx, func(i, j int) int {
+		if missingTrack[i] != missingTrack[j] {
+			if missingTrack[i] {
+				return 1
+			} else {
+				return -1
+			}
+		}
+		return cmp.Compare(trackIdx[i], trackIdx[j])
+	})
 
-	prevti := -1
+	prevti, prevMissing := -1, false
+	// AI-GENERATED-END
 	for _, i := range idx {
 		ti, mi, snap := trackIdx[i], missingTrack[i], hostSnap[i]
 
-		if prevti == ti {
+		if prevti == ti && prevMissing == mi {
 			last := len(hostFirstSnap) - 1
 			if snap > hostLastSnap[last] {
 				hostLastSnap[last] = snap
@@ -1070,7 +1086,7 @@ func CondenseHostInfo(hostSnap, trackIdx []int, missingTrack []bool) (hostBranch
 			hostMissing = append(hostMissing, mi)
 		}
 
-		prevti = ti
+		prevti, prevMissing = ti, mi
 	}
 
 	// Reorder to be increasing by snapshot of first occurance.
