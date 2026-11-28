@@ -6,8 +6,7 @@ var Symfind2 = &Pipeline{
 		&Configure{},
 		&Data{},
 		&AnnotateTree{},
-		// TreeGrid (needed?)
-		// TagParticles
+		&TrackParticles{},
 		// FindCores
 		// FindSubhaloes
 		// PostProcess (needed?)
@@ -17,5 +16,7 @@ var Symfind2 = &Pipeline{
 		&Config{},
 		&InputTree{},
 		&Tree{},
+		&InputParticles{},
+		&Layout{},
 	},
 }

@@ -274,6 +274,8 @@ func updateNBlocks(f *hdf5.File, nBlocks int) {
 	}
 }
 
+// TODO: need to handle reading byte fields
+
 // treeInfoStrings returns the names and types of the /Data/ fields separated
 // by semicolons, the format expected by /Header/Names and /Header/Types. Names
 // are sorted alphabetically.

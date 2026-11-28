@@ -27,7 +27,7 @@ func (stage *AnnotateTree) Init(pipe *Pipeline) {
 }
 
 func (stage *AnnotateTree) NumIDs() int {
-	return 2
+	return 3
 }
 
 func (stage *AnnotateTree) Run(id int, check bool, args map[string]string) error {
@@ -36,6 +36,8 @@ func (stage *AnnotateTree) Run(id int, check bool, args map[string]string) error
 	case 0:
 		return stage.parse(check, args)
 	case 1:
+		return stage.collectMissingBranches(check, args)
+	case 2:
 		return stage.annotate(check, args)
 	default:
 		return util.Errorf("Attempted to run the annotate_tree stage with id %d. configure only takes ids up to %d.", id, stage.NumIDs())
@@ -73,6 +75,11 @@ func (stage *AnnotateTree) parse(check bool, args map[string]string) error {
 		outData.F = data.F
 		outData.I = data.I
 
+		// Find UPIDs which are in a different block, put them in an array in
+		// the Host blocks.
+		outData.HI["MissingUPID"] = findMissingUPIDs(outData)
+		slices.Sort(outData.HI["MissingUPID"])
+
 		scale, ok := data.F["scale"]
 		if !ok {
 			return util.Errorf("No column named 'scale' in tree file")
@@ -98,6 +105,168 @@ func (stage *AnnotateTree) parse(check bool, args map[string]string) error {
 	return nil
 }
 
+func findMissingUPIDs(data *TreeData) []int {
+	ids, upids := data.I["ID"], data.I["UPID"]
+	// TODO: put this in a buffer somewhere
+	sortedIDs := make([]int, len(ids))
+	copy(sortedIDs, ids)
+	slices.Sort(sortedIDs)
+
+	// TODO: two passes to prevent overly large cap?
+	out := []int{}
+	for i := range upids {
+		if upids[i] == -1 {
+			continue
+		}
+
+		if _, ok := slices.BinarySearch(ids, upids[i]); !ok {
+			out = append(out, upids[i])
+		}
+	}
+
+	return out
+}
+
+func (stage *AnnotateTree) collectMissingBranches(check bool, args map[string]string) error {
+	_, _ = check, args
+
+	fname := path.Join(stage.Pipe.Dir, "Tree.h5")
+	tree, _ := stage.Pipe.GetDataset("Tree")
+	nBlocks, err := stage.getNBlocks()
+	if err != nil {
+		return err
+	}
+
+	missingUPIDs := []int{}
+
+	for block := range nBlocks {
+		args := &TreeArgs{Index: block, Names: []string{"/Hosts/MissingUPID"}}
+		data := &TreeData{}
+		if err := tree.Read(fname, args, data); err != nil {
+			return err
+		}
+
+		missingUPIDs = append(missingUPIDs, data.HI["MissingUPID"]...)
+	}
+	slices.Sort(missingUPIDs)
+
+	missing := &TreeData{I: map[string][]int{}, F: map[string][]float64{}}
+	var L float64
+	for block := range nBlocks {
+		// TODO: this code is repeated several times and should be pulled out
+		// into a helper function.
+		args := &TreeArgs{Index: block, Names: haloTreeArgsNames}
+		data := &TreeData{}
+		tree.Read(fname, args, data)
+
+		L = data.L
+
+		haloes := newHaloes(data)
+		t := CalcTracks(haloes, "branches", nil)
+
+		id, upid := data.I["id"], data.I["upid"]
+
+		// Find all the branches with IDs in the missing set and add them to
+		// missingBlock
+		for i := range t.N {
+			start, end := t.Starts[i], t.Ends[i]
+			for j := start; j < end; j++ {
+				if _, ok := slices.BinarySearch(missingUPIDs, id[j]); !ok {
+					appendTreeData(missing, data, start, end)
+				} else if _, ok := slices.BinarySearch(missingUPIDs, upid[j]); !ok {
+					appendTreeData(missing, data, start, end)
+				}
+			}
+		}
+	}
+
+	missing.L = L
+	haloes := newHaloes(missing)
+	t := CalcTracks(haloes, "hosts", nil)
+	assignTracksToTree(missing, t, "hosts")
+
+	// -1 is the block for all boundary-cross haloes
+	tree.Write(fname, &TreeArgs{Index: -1}, missing)
+
+	// Now, look up the branch indices within the missing block for every
+	// missing UPID. Write to /Hosts/MissingBranch.
+	for block := range nBlocks {
+		args := &TreeArgs{Index: block, Names: []string{"/Hosts/MissingUPIDs"}}
+		data := &TreeData{}
+		tree.Read(fname, args, data)
+
+		upids := data.HI["MissingUPID"]
+		branches := make([]int, len(upids))
+		for i := range upids {
+			j, ok := haloes.IDTable.Find(upids[i])
+			if !ok {
+				panic(fmt.Sprintf("UPID %d not in missing branch table.", upids[i]))
+			}
+
+			// Missing an edge-case or two here? Bot should check.
+			branches[i], _ = slices.BinarySearch(t.Edges, j)
+		}
+
+		data.HI = map[string][]int{"/Hosts/MissingBranch": branches}
+		if err := tree.Write(fname, args, data); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Append all elements of src.I and src.F within the range [start:end] to the
+// corresponding fields in dst. Fields are created if they do not exist.
+func appendTreeData(dst, src *TreeData, start, end int) {
+	for name := range src.I {
+		if arr, ok := dst.I[name]; ok {
+			dst.I[name] = append(arr, src.I[name][start:end]...)
+		} else {
+			dst.I[name] = make([]int, end-start)
+		}
+	}
+
+	for name := range src.F {
+		if arr, ok := dst.F[name]; ok {
+			dst.F[name] = append(arr, src.F[name][start:end]...)
+		} else {
+			dst.F[name] = make([]float64, end-start)
+		}
+	}
+}
+
+var haloTreeArgsNames = []string{
+	"/Data/id", "/Data/desc_id", "/Data/upid", "/Data/Depth_first_ID",
+	"/Data/Snap_num", "/Data/mvir", "/Data/x", "/Data/y", "/Data/z",
+}
+
+// newHaloes creates a haloes object corresponding to a given TreeData.
+// tree must have been read with TreeArgs.Names = haloTreeArgsNames.
+func newHaloes(tree *TreeData) *Haloes {
+	// TODO validate the correct names of columns earlier in the pipeline,
+	// allow them to be passed by config file if needed.
+
+	// Consistent-trees naminch scheme
+	// TODO - switch on other pre-baked naming schemes
+	return &Haloes{
+		L: tree.L,
+
+		ID:     tree.I["id"],
+		DescID: tree.I["desc_id"],
+		UPID:   tree.I["upid"],
+		DFID:   tree.I["Depth_first_ID"],
+		Snap:   tree.I["Snap_num"],
+		Mvir:   tree.F["mvir"], // TODO allow user to choose mass definition
+
+		Position: [3][]float64{
+			tree.F["x"], tree.F["y"], tree.F["z"],
+		},
+
+		IDTable: NewLookupTable(tree.I["id"]),
+	}
+}
+
 func (stage *AnnotateTree) annotate(check bool, args map[string]string) error {
 	_, _ = check, args
 
@@ -108,29 +277,27 @@ func (stage *AnnotateTree) annotate(check bool, args map[string]string) error {
 		return err
 	}
 
-	inputNames := []string{
-		"id", "desc_id", "upid", "Depth_first_ID",
-		"Snap_num", "mvir", "x", "y", "z",
-	}
-	inputPaths := make([]string, len(inputNames))
-	for i := range inputNames {
-		inputPaths[i] = fmt.Sprintf("/Data/%s", inputNames[i])
+	missing, err := initMissingHostInfo(fname, tree)
+	if err != nil {
+		return err
 	}
 
 	// Parallelisation will go here (once it's written)
 	for block := range nBlocks {
-		args := &TreeArgs{Index: block, Names: inputPaths}
+		args := &TreeArgs{Index: block, Names: haloTreeArgsNames}
 		data := &TreeData{}
 		// This can be done in parallel with the right wrappers
 		if err := tree.Read(fname, args, data); err != nil {
 			return err
 		}
-		if err := annotateTree(data); err != nil {
+
+		missing.Update(block)
+		if err := annotateTree(data, missing); err != nil {
 			return err
 		}
 
 		// Delete the old names so they don't get rewritten
-		for _, name := range inputNames {
+		for _, name := range haloTreeArgsNames {
 			if _, ok := data.F[name]; ok {
 				delete(data.F, name)
 			} else if _, ok := data.I[name]; ok {
@@ -206,32 +373,31 @@ func (stage *AnnotateTree) Help() string {
 	panic("NYI")
 }
 
-func annotateTree(tree *TreeData) error {
-	// TODO validate the correct names of columns earlier in the pipeline,
-	// allow them to be passed by config file if needed.
+func annotateTree(tree *TreeData, m *MissingHostInfo) error {
+	haloes := newHaloes(tree)
 
-	// Consistent-trees naminch scheme
-	// TODO - switch on other pre-baked naming schemes
-	haloes := &Haloes{
-		L: tree.L,
+	// TODO: tracks name makes no sense
+	// TODO: error handling!?!
+	t := CalcTracks(haloes, "full", m)
+	assignTracksToTree(tree, t, "full")
 
-		ID:     tree.I["id"],
-		DescID: tree.I["desc_id"],
-		UPID:   tree.I["upid"],
-		DFID:   tree.I["Depth_first_ID"],
-		Snap:   tree.I["Snap_num"],
-		Mvir:   tree.F["mvir"], // TODO allow user to choose mass definition
+	return nil
+}
 
-		Position: [3][]float64{
-			tree.F["x"], tree.F["y"], tree.F["z"],
-		},
-
-		IDTable: NewLookupTable(tree.I["id"]),
+// mode can be set to the following:
+// - "full": writes all fields
+// - "hosts": writes branches and hosts fields
+func assignTracksToTree(tree *TreeData, t *Tracks, mode string) {
+	switch mode {
+	case "full", "hosts":
+	default:
+		panic(fmt.Sprintf("Unrecognised assignTracksToTree mode, '%s'", mode))
 	}
 
-	// TODO: tracks makes no sense
-	// TODO: error handling!?!
-	t := CalcTracks(haloes)
+	tree.NSnap = t.MaxSnap + 1
+	tree.NHalo = t.NHalo
+	tree.NBranch = t.N
+
 	tree.BI["Edges"] = t.Edges
 
 	tree.BB["Error"] = t.Error
@@ -244,18 +410,16 @@ func annotateTree(tree *TreeData) error {
 	tree.HI["FirstSnap"] = t.HostFirstSnap
 	tree.HI["LastSnap"] = t.HostLastSnap
 
+	if mode == "hosts" {
+		return
+	}
+
 	tree.BBF["Offsets"] = t.Offsets
 	tree.BBF["Spans"] = t.Spans
 
 	tree.CI["Parents"] = t.Parents
 	tree.CI["ParentsEdges"] = t.ParentsEdges
 	tree.CI["Children"] = t.Children
-
-	tree.NSnap = t.MaxSnap + 1
-	tree.NHalo = len(haloes.Mvir)
-	tree.NBranch = len(t.Minfall)
-
-	return nil
 }
 
 // Haloes is a collection of raw columns from the tree.dat files.
@@ -289,7 +453,7 @@ func (tab LookupTable) Find(id int) (int, bool) {
 }
 
 type Tracks struct {
-	N, MaxSnap int
+	N, NHalo, MaxSnap int
 	// Haloes are sorted by depth-first ID (DFID). Branches are contiguous in
 	// DFID, meaning that all branches are subslices of the global tree. All
 	// haloes are members of exactly one branch.
@@ -317,9 +481,10 @@ type Tracks struct {
 
 	// All nested slices contain one element for every snapshot where the halo
 	// has a UPID != -1. All elements refer to the most massive host.
-	HostIdx  [][]int // Indices of the subhalo's hosts within the tree. Ordered from last-to-first.
-	HostSnap [][]int // The snapshots of the subhalo's hosts
-	TrackIdx [][]int // Indices of the tracks containing each host
+	HostIdx     [][]int  // Indices of the subhalo's hosts within the tree. Ordered from last-to-first.
+	HostSnap    [][]int  // The snapshots of the subhalo's hosts
+	HostMissing [][]bool // Host is in a branch missing fromt he current block: index corresponds to index within missing table
+	TrackIdx    [][]int  // Indices of the tracks containing each host
 
 	IsReverseMerger [][]bool // "host" later merges into this branch
 	IsReverseSub    [][]bool // "host" later becomes a subhalo of the satellite
@@ -333,6 +498,8 @@ type Tracks struct {
 	MpeakRaw []float64 // Highest Mvir achieved
 	Minfall  []float64 // Mvir is the mass at the last snap before a halo became a subhalo for the first time.
 
+	// TODO: make a complementary set of fields for subhaloes. (lower priority)
+
 	// The host information for a branch i is contained in the range
 	// [HostEdges[i]: HostEdges[i+1]]
 	// or
@@ -345,9 +512,10 @@ type Tracks struct {
 	HostEdges            []int
 	HostStarts, HostEnds []int
 
-	HostBranch    []int // The branch index of the host
-	HostFirstSnap []int // The first snapshot when the host was the most-massive host.
-	HostLastSnap  []int // The last snapshot when the host was the most-massive host.
+	BranchMissing []bool // true if the host is in the missing block, false otherwise
+	HostBranch    []int  // The branch index of the host
+	HostFirstSnap []int  // The first snapshot when the host was the most-massive host.
+	HostLastSnap  []int  // The last snapshot when the host was the most-massive host.
 
 	// Spans and Offsets are a pair of 3*NSnap-length arrays which give the
 	// lower corner and width of a peridoic bounding box which
@@ -369,8 +537,87 @@ type Tracks struct {
 	Parents, ParentsEdges []int
 }
 
-func CalcTracks(h *Haloes) *Tracks {
+type MissingHostInfo struct {
+	fname string
+	tree  Dataset
+
+	UPID, Branch []int   // UPIDs and branch indices of missing hosts
+	Tracks       *Tracks // Tracks of all missing hosts and all their children
+}
+
+// data must be a *Tree
+func initMissingHostInfo(fname string, tree Dataset) (*MissingHostInfo, error) {
+
+	args := &TreeArgs{
+		Index: -1,
+		Names: []string{
+			"/Branch/Edges", "/Branch/Error", "/Branch/MpeakRaw",
+			"/Branch/MpeakPre", "/Branch/Minfall", "/Hosts/Edges",
+			"/Hosts/Branch", "/Hosts/FirstSnap", "Hosts/LastSnap",
+		},
+	}
+	data := &TreeData{}
+	err := tree.Read(fname, args, data)
+	if err != nil {
+		return nil, err
+	}
+
 	t := &Tracks{}
+
+	// TODO: does this actually preserve enough information to compute what
+	// CalcTracks needs? I think so? Bot should check.
+
+	t.MaxSnap = data.NSnap - 1
+	t.NHalo = data.NHalo
+	t.N = data.NBranch
+
+	t.Edges = data.BI["Edges"]
+
+	t.Error = data.BB["Error"]
+	t.IsDisappear, t.IsReal = InvertBranchErrorCodes(t)
+
+	t.MpeakRaw = data.BF["MpeakRaw"]
+	t.MpeakPre = data.BF["MpeakPre"]
+	t.Minfall = data.BF["Minfall"]
+
+	t.HostEdges = data.HI["Edges"]
+	t.HostBranch = data.HI["Branch"]
+	t.HostFirstSnap = data.HI["FirstSnap"]
+	t.HostLastSnap = data.HI["LastSnap"]
+
+	return &MissingHostInfo{fname: fname, tree: tree, Tracks: t}, nil
+}
+
+func (m *MissingHostInfo) Update(block int) error {
+	args := &TreeArgs{Index: block, Names: []string{
+		"/Hosts/MissingUPID", "/Hosts/MissingBranch",
+	}}
+	data := &TreeData{}
+	if err := m.tree.Read(m.fname, args, data); err != nil {
+		return err
+	}
+
+	m.Branch, m.UPID = data.HI["Branch"], data.HI["UPID"]
+
+	return nil
+}
+
+// mode may be set to:
+//   - "full":  (completes full calculation)
+//   - "edges": (find branch edges)
+//   - "hosts": (complete all host information, but not bounding boxes or
+//     connections)
+//
+// MissingInfo may be nil (e.g., when constructing the missing tracks block
+// in the first place.)
+func CalcTracks(h *Haloes, mode string, m *MissingHostInfo) *Tracks {
+	t := &Tracks{}
+
+	switch mode {
+	case "full", "edges", "hosts":
+	default:
+		panic(fmt.Sprintf("Unrecognised mode for CalcTracks, '%s'", mode))
+	}
 
 	// TODO: can be rewritten to avoid excess heap usage. I /think/ this
 	// is unneccessary, since this floats a couple numbers per branch and should
@@ -379,6 +626,7 @@ func CalcTracks(h *Haloes) *Tracks {
 	// Header
 
 	t.MaxSnap = slices.Max(h.Snap)
+	t.NHalo = len(h.Snap)
 
 	// Branches
 
@@ -387,22 +635,31 @@ func CalcTracks(h *Haloes) *Tracks {
 
 	t.N = len(t.Starts)
 
+	if mode == "edges" {
+		return t
+	}
+
 	t.IsReal = IsReal(h, t)
 	t.IsDisappear = IsDisappear(h, t, t.MaxSnap)
 	t.Error = BranchErrorCodes(t)
 
 	// Host information
 
-	t.HostIdx, t.HostSnap = FindAllHosts(h, t)
-	t.TrackIdx, t.Children = FindTrackIndices(h, t)
+	t.HostIdx, t.HostSnap, t.HostMissing = FindAllHosts(h, t, m)
+	t.TrackIdx, t.Children = FindTrackIndices(h, t, m)
 
-	t.IsReverseMerger = IsReverseMerger(h, t)
-	t.IsReverseSub = IsReverseSub(h, t)
-	t.IsValidHost = IsValidHost(h, t)
+	t.IsReverseMerger = IsReverseMerger(h, t, m)
+	t.IsReverseSub = IsReverseSub(h, t, m)
+	t.IsValidHost = IsValidHost(h, t, m)
 	t.MpeakRaw, t.MpeakPre, t.Minfall = Mpeak(h, t)
 
-	t.HostEdges, t.HostBranch, t.HostFirstSnap, t.HostLastSnap = HostInfo(t)
-	t.HostStarts, t.HostEnds = t.HostEdges[:len(t.HostEdges)-1], t.HostEdges[1:]
+	t.HostEdges, t.HostBranch, t.HostFirstSnap, t.HostLastSnap, t.BranchMissing = HostInfo(t, m)
+	t.HostStarts = t.HostEdges[:len(t.HostEdges)-1]
+	t.HostEnds = t.HostEdges[1:]
+
+	if mode == "hosts" {
+		return t
+	}
 
 	// Bounding boxes
 
@@ -481,29 +738,54 @@ func BranchErrorCodes(t *Tracks) []byte {
 	return out
 }
 
-func FindAllHosts(h *Haloes, t *Tracks) ([][]int, [][]int) {
-	// Reviewed
+func InvertBranchErrorCodes(t *Tracks) (isReal, isDisappear []bool) {
+	n := t.N
+	isReal, isDisappear = make([]bool, n), make([]bool, n)
+
+	for i := range t.Error {
+		isReal[i] = t.Error[i]&0x01 == 0
+		isDisappear[i] = t.Error[i]&0x02 != 0
+	}
+
+	return isReal, isDisappear
+}
+
+// TODO: refactor (robot task). make all usages of track indices check if
+// the index is in the missing block or a
+
+func FindAllHosts(h *Haloes, t *Tracks, m *MissingHostInfo) ([][]int, [][]int, [][]bool) {
 	// TODO: use a shared backing array for memory efficiency and to make the
 	// writing easier
 	outIdx, outSnap := make([][]int, t.N), make([][]int, t.N)
+	outMissing := make([][]bool, t.N)
 
 	for i := range t.Starts {
 		for j := t.Starts[i]; j < t.Ends[i]; j++ {
 			if h.UPID[j] != -1 {
 				k, ok := h.IDTable.Find(h.UPID[j])
-				if !ok {
-					panic(fmt.Sprintf("Unable to find UPID %d for halo %d", h.UPID[j], j))
+				if ok {
+					outIdx[i] = append(outIdx[i], k)
+					outSnap[i] = append(outSnap[i], h.Snap[j])
+					outMissing[i] = append(outMissing[i], false)
+				} else {
+					// UPID is missing, must look up in the missing UPID table
+					l, ok := slices.BinarySearch(m.UPID, h.UPID[j])
+					if !ok {
+						panic("UPID %d is missing from missing UPID table, but is also missing from main tree block")
+					}
+
+					outIdx[i] = append(outIdx[i], l)
+					outSnap[i] = append(outSnap[i], h.Snap[j])
+					outMissing[i] = append(outMissing[i], true)
 				}
-				outIdx[i] = append(outIdx[i], k)
-				outSnap[i] = append(outSnap[i], h.Snap[j])
 			}
 		}
 	}
 
-	return outIdx, outSnap
+	return outIdx, outSnap, outMissing
 }
 
-func FindTrackIndices(h *Haloes, t *Tracks) (trackIdx [][]int, descIdx []int) {
+func FindTrackIndices(h *Haloes, t *Tracks, m *MissingHostInfo) (trackIdx [][]int, descIdx []int) {
 	// TODO: rewrite by binary searching on t.Edges?
 
 	trackIdx = make([][]int, t.N)
@@ -524,7 +806,13 @@ func FindTrackIndices(h *Haloes, t *Tracks) (trackIdx [][]int, descIdx []int) {
 		trackIdx[i] = make([]int, len(t.HostIdx[i]))
 
 		for j := range trackIdx[i] {
-			trackIdx[i][j] = idxTable[t.HostIdx[i][j]]
+			if t.HostMissing[i][j] {
+				// In this case, thos host index a cached lie, it's just the
+				// track index.
+				trackIdx[i][j] = t.HostIdx[i][j]
+			} else {
+				trackIdx[i][j] = idxTable[t.HostIdx[i][j]]
+			}
 		}
 
 		descID := h.DescID[t.Starts[i]]
@@ -542,7 +830,7 @@ func FindTrackIndices(h *Haloes, t *Tracks) (trackIdx [][]int, descIdx []int) {
 	return trackIdx, descIdx
 }
 
-func IsReverseMerger(h *Haloes, t *Tracks) [][]bool {
+func IsReverseMerger(h *Haloes, t *Tracks, m *MissingHostInfo) [][]bool {
 	out := make([][]bool, len(t.HostIdx))
 
 	for i := range out {
@@ -569,7 +857,7 @@ func IsReverseMerger(h *Haloes, t *Tracks) [][]bool {
 	return out
 }
 
-func IsReverseSub(h *Haloes, t *Tracks) [][]bool {
+func IsReverseSub(h *Haloes, t *Tracks, m *MissingHostInfo) [][]bool {
 	out := make([][]bool, len(t.HostIdx))
 
 	for i := range out {
@@ -642,7 +930,7 @@ func FindLastIndex(h *Haloes, i int) int {
 	return len(h.ID) - 1
 }
 
-func IsValidHost(h *Haloes, t *Tracks) [][]bool {
+func IsValidHost(h *Haloes, t *Tracks, m *MissingHostInfo) [][]bool {
 	out := make([][]bool, t.N)
 	for i := range out {
 		out[i] = make([]bool, len(t.TrackIdx[i]))
@@ -710,30 +998,30 @@ func Mpeak(h *Haloes, t *Tracks) (mpeakRaw, mpeakPre, minfall []float64) {
 	return mpeakRaw, mpeakPre, minfall
 }
 
-func HostInfo(t *Tracks) (edges, branch, first, last []int) {
+func HostInfo(t *Tracks, m *MissingHostInfo) (edges, branch, first, last []int, missing []bool) {
 	edges = []int{0}
 
 	for i := range t.TrackIdx {
-		hostBranch, hostFirstSnap, hostLastSnap := CondenseHostInfo(
-			t.HostSnap[i], t.TrackIdx[i])
+		hostBranch, hostFirstSnap, hostLastSnap, hostMissing := CondenseHostInfo(
+			t.HostSnap[i], t.TrackIdx[i], t.BranchMissing)
 
 		branch = append(branch, hostBranch...)
 		first = append(first, hostFirstSnap...)
 		last = append(last, hostLastSnap...)
-
+		missing = append(missing, hostMissing...)
 		edges = append(edges, len(branch))
 	}
 
-	return edges, branch, first, last
+	return edges, branch, first, last, missing
 }
 
-func CondenseHostInfo(hostSnap, trackIdx []int) (hostBranch, hostFirstSnap, hostLastSnap []int) {
+func CondenseHostInfo(hostSnap, trackIdx []int, missingTrack []bool) (hostBranch, hostFirstSnap, hostLastSnap []int, hostMissing []bool) {
 	// TODO: rewrite to reduce heap allocations
 	idx := vec.Argsort(trackIdx)
 
 	prevti := -1
 	for _, i := range idx {
-		ti, snap := trackIdx[i], hostSnap[i]
+		ti, mi, snap := trackIdx[i], missingTrack[i], hostSnap[i]
 
 		if prevti == ti {
 			last := len(hostFirstSnap) - 1
@@ -746,6 +1034,7 @@ func CondenseHostInfo(hostSnap, trackIdx []int) (hostBranch, hostFirstSnap, host
 			hostBranch = append(hostBranch, ti)
 			hostFirstSnap = append(hostFirstSnap, snap)
 			hostLastSnap = append(hostLastSnap, snap)
+			hostMissing = append(hostMissing, mi)
 		}
 
 		prevti = ti
@@ -756,8 +1045,9 @@ func CondenseHostInfo(hostSnap, trackIdx []int) (hostBranch, hostFirstSnap, host
 	hostBranch = vec.At(hostBranch, idx)
 	hostFirstSnap = vec.At(hostFirstSnap, idx)
 	hostLastSnap = vec.At(hostLastSnap, idx)
+	hostMissing = vec.At(hostMissing, idx)
 
-	return hostBranch, hostFirstSnap, hostLastSnap
+	return hostBranch, hostFirstSnap, hostLastSnap, hostMissing
 }
 
 func BoundingBoxes(h *Haloes, t *Tracks) (offsets, spans []float64) {
